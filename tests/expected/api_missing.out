@@ -1,8 +1,10 @@
 [rt] no shim: WinHttpWebSocketCompleteUpgrade (returns 0; further calls are not logged)
 [rt] no shim: DwmGetCompositionTimingInfo (returns E_NOTIMPL; further calls are not logged)
 [rt] no shim: GetTcpStatistics (returns ERROR_NOT_SUPPORTED; further calls are not logged)
+[rt] no shim: MFStartup (returns E_NOTIMPL; further calls are not logged)
 winhttp: no handle, last error 120
 dwmapi: 80004001
 iphlpapi: 50
+mfplat: 80004001
 still running
 [exit=0]

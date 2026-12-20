@@ -6,6 +6,7 @@
 #include <winhttp.h>
 #include <dwmapi.h>
 #include <iphlpapi.h>
+#include <mfapi.h>
 
 int main(void) {
     SetLastError(0);
@@ -15,6 +16,7 @@ int main(void) {
     printf("dwmapi: %08lx\n", (unsigned long)DwmGetCompositionTimingInfo(NULL, &timing));
     MIB_TCPSTATS tcp;
     printf("iphlpapi: %lu\n", GetTcpStatistics(&tcp));
+    printf("mfplat: %08lx\n", (unsigned long)MFStartup(MF_VERSION, 0));
     puts("still running");
     return 0;
 }

@@ -9,7 +9,7 @@ Ten steps after Warzone 2100 ran on Direct3D 11 (December 2026). Each "done" has
 | 3 | `setjmp`/`longjmp` | **Done** (`crt_longjmp`). Destructors and `__finally` blocks of skipped frames do not run. |
 | 4 | Missing calls that fail politely | **Done** for optional libraries (`api_missing`). `WINTOMAC_MISSING=soft` does it for everything, `abort` for nothing. |
 | 5 | Missing-call report at build time | **Done.** Printed by the recompiler and stored in `report.json`. |
-| 6 | Compare runtime functions with Wine | **Started** with C runtime text and numbers (`api_crt_text`), which found four differences. Other areas still to cover. |
+| 6 | Compare runtime functions with Wine | **Ongoing.** C runtime text, files, Windows strings and time, and threading match (`api_crt_text`, `api_file_ops`, `api_win_text`, `api_thread_sync`). Known gap: `LoadLibrary` still succeeds for a DLL that does not exist. |
 | 7 | Pipes and helper processes | **Pipes done** (`api_pipes`, byte mode only). `CreateProcess` still does not launch programs. |
 | 8 | Video playback | **Not done.** Wine's decoders sit in its Linux-style half, which wintomac does not run; this needs an AVFoundation back end. |
 | 9 | Shader caching | **Done** for `D3DCompile` results (`api_shader_cache`); DXVK keeps its own pipeline cache. |

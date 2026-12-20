@@ -278,6 +278,7 @@ static ShimFn missing_handler(const char *dll) {
         { "dbghelp", soft_zero }, { "version", soft_zero }, { "urlmon", soft_hresult }, { "dwmapi", soft_hresult },
         { "uxtheme", soft_hresult }, { "shcore", soft_hresult }, { "wer", soft_hresult },
         { "iphlpapi", soft_error }, { "powrprof", soft_error },
+        { "mfplat", soft_hresult }, { "mfreadwrite", soft_hresult }, { "mf", soft_hresult },   // no video playback yet: skip the cutscene
     };
     const char *mode = getenv("WINTOMAC_MISSING");
     if (mode && !strcmp(mode, "abort")) return missing_import;
