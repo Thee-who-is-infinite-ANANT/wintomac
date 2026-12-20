@@ -381,9 +381,10 @@ build/%.native: tests/src/%.cpp
 check: $(foreach t,$(TESTS),build/$(t).bin)
 	@pass=0; fail=0; for t in $(TESTS); do \
 	  case $$t in dx12mtl_*) be=metal;; *) be=;; esac; \
+	  case $$t in dx12mu_*) md=$(CURDIR)/build/mullion;; *) md=;; esac; \
 	  run=$$t.exe; case $$t in layout_*) mkdir -p build/layout/bin; cp build/$$t.exe build/layout/bin/; \
 	    echo from-the-parent > build/layout/data.txt; run=layout/bin/$$t.exe;; esac; \
-	  (cd build && DXVK_LOG_LEVEL=none DXMT_LOG_LEVEL=none DXMT_LOG_PATH=none WINTOMAC_D3D12_BACKEND=$$be WINTOMAC_STEAM_API=$(CURDIR)/build/libmock_steam_api.dylib ./$$t.bin $$run > $$t.out 2>&1; echo "[exit=$$?]" >> $$t.out); \
+	  (cd build && DXVK_LOG_LEVEL=none DXMT_LOG_LEVEL=none DXMT_LOG_PATH=none MULLION_LOG_LEVEL=none MULLION_LOG_PATH=none WINTOMAC_D3D12_BACKEND=$$be $${md:+WINTOMAC_DXMT=$$md} WINTOMAC_STEAM_API=$(CURDIR)/build/libmock_steam_api.dylib ./$$t.bin $$run > $$t.out 2>&1; echo "[exit=$$?]" >> $$t.out); \
 	  if [ -f tests/expected/$$t.out ]; then exp=tests/expected/$$t.out; \
 	  else $(MAKE) -s build/$$t.native && (./build/$$t.native; echo "[exit=$$?]") > build/$$t.expected 2>&1; exp=build/$$t.expected; fi; \
 	  if diff -u $$exp build/$$t.out > build/$$t.diff; then echo "PASS $$t"; pass=$$((pass+1)); else echo "FAIL $$t"; cat build/$$t.diff; fail=$$((fail+1)); fi; \
@@ -430,7 +431,7 @@ DXMT := third_party/dxmt/v0.81
 DXMT_DLLS := $(DXMT)/x86_64-windows/d3d11.dll $(DXMT)/x86_64-windows/dxgi.dll $(DXMT)/x86_64-windows/winemetal.dll
 build/dxmt/%.so: runtime/dxmt_stubs/%.c
 	@mkdir -p build/dxmt
-	$(CC) -O2 -dynamiclib -install_name @rpath/$*.so -o $@ $<
+	$(CC) -O2 -dynamiclib -install_name @rpath/$*.so -o $@ $< -lobjc
 # fetched once and checked against the release's SHA-256
 DXMT_SHA := 476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3
 $(DXMT)/aarch64-unix/winemetal.so:
@@ -444,6 +445,34 @@ build/dxmt/winemetal.so: $(DXMT)/aarch64-unix/winemetal.so
 	cp $< $@
 .PHONY: dxmt
 dxmt: build/dxmt/ntdll.so build/dxmt/winemac.so build/dxmt/winemetal.so
+# Direct3D 12 on Metal through Mullion (a DXMT fork, LGPL-2.1+), loaded the same way from build/mullion:
+# run with WINTOMAC_DXMT=$(CURDIR)/build/mullion
+MULLION := third_party/mullion/v0.5.1
+MULLION_DLLS := $(addprefix $(MULLION)/x86_64-windows/,d3d12.dll d3d12core.dll dxgi.dll winemetal.dll)
+MULLION_SHA := 7837bc7ce9780131cd66c3d22f87cc1c01d13629ffea3f3772e58cc073fb6f2d
+$(MULLION)/aarch64-unix/winemetal.so:
+	@mkdir -p third_party/mullion/dl
+	cd third_party/mullion/dl && { test -f mullion-v0.5.1.tar.gz || curl -fsSLO https://github.com/dttdrv/mullion/releases/download/v0.5.1/mullion-v0.5.1.tar.gz; }
+	cd third_party/mullion/dl && echo "$(MULLION_SHA)  mullion-v0.5.1.tar.gz" | shasum -a 256 -c -
+	tar xzf third_party/mullion/dl/mullion-v0.5.1.tar.gz -C third_party/mullion
+$(MULLION_DLLS): $(MULLION)/aarch64-unix/winemetal.so ;
+build/mullion/%.so: runtime/dxmt_stubs/%.c
+	@mkdir -p build/mullion
+	clang -dynamiclib -O2 -install_name @rpath/$*.so -o $@ $< -lobjc
+build/mullion/winemetal.so: $(MULLION)/aarch64-unix/winemetal.so
+	@mkdir -p build/mullion
+	cp $< $@
+.PHONY: mullion
+mullion: build/mullion/ntdll.so build/mullion/winemac.so build/mullion/winemetal.so
+
+# dx12mu_*: Direct3D 12 tests on Mullion
+DX12MU_TESTS := $(patsubst tests/src/%.c,%,$(wildcard tests/src/dx12mu_*.c))
+$(foreach t,$(DX12MU_TESTS),$(eval DLLS_$(t) = $$(MULLION_DLLS)))
+$(DX12MU_TESTS:%=build/%.exe): build/%.exe: tests/src/%.c build/shaders/tri12_vs.h build/shaders/tri12_ps.h
+	@mkdir -p build
+	$(WINCC) -O2 -Ibuild/shaders -Itests/shaders -o $@ $< -ld3d12 -ldxgi
+$(DX12MU_TESTS:%=build/%.bin): | mullion
+
 # dx11mtl_*: Direct3D 11 tests on DXMT
 DLLS_dx11mtl_geometry = $(DXMT_DLLS)
 DLLS_dx11mtl_thread = $(DXMT_DLLS)

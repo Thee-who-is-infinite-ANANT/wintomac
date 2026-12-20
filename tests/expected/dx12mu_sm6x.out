@@ -1,0 +1,23 @@
+reported shader model (asked 6.6): 6.6 (hr 0x00000000)
+wave ops=1 lanes=32..32 int64=1 native16bit=1 barycentrics=1 binding tier=3
+heap-indexing root signature: 0x00000000
+wave       SM 6.0  PASS
+           wave size 32
+int64      SM 6.0  PASS
+f16        SM 6.2  PASS
+dot4add    SM 6.4  PASS: u8 80 (80) i8 9 (9) dot2add 1.5 (1.5)
+wavematch  SM 6.5  PASS
+atomic64   SM 6.6  PASS
+dynres     SM 6.6  PASS: 103 (103) 200 (200)
+pack       SM 6.6  PASS
+csderiv    SM 6.6  PASS
+rayquery   SM 6.5  UNSUPPORTED: pipeline 0x80070057
+mesh       SM 6.5  UNSUPPORTED: pipeline 0x80070057
+bary       SM 6.1  PASS: b=(0.500 0.344 0.156) ids 121110
+viewid     SM 6.1  PASS
+wave-vs    SM 6.0  PASS
+quad-ps    SM 6.0  PASS: (2,3) = 3,2
+13 pass, 0 fail, 2 unsupported
+device released, refs=0
+ok
+[exit=0]

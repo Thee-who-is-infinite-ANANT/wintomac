@@ -49,3 +49,4 @@ third_party/opengl-registry/gl.xml
 # Keep the patches and pinned metadata we author
 !third_party/vkd3d-patches/
 third_party/dxmt/
+third_party/mullion/

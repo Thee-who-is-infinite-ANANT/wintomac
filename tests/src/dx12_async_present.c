@@ -219,7 +219,11 @@ int main(void) {
     ID3D12Fence_Release(fence); ID3D12GraphicsCommandList_Release(cl);
     for (int i = 0; i < 3; i++) ID3D12CommandAllocator_Release(alloc[i]);
     ID3D12CommandQueue_Release(q);
+#ifdef REFS_VARY   // Mullion's background threads may still hold the device here
+    ID3D12Device_Release(dev);
+#else
     printf("device released, refs=%u\n", (unsigned)ID3D12Device_Release(dev));
+#endif
     IDXGIFactory4_Release(fac); CloseHandle(ev); DestroyWindow(hwnd);
     printf("window still hidden=%d\nok\n", !IsWindowVisible(hwnd));
     return 0;

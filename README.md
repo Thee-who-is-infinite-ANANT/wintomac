@@ -87,6 +87,9 @@ changes this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` tu
     The program looks for the native part in a `dxmt` folder beside it (`build/dxmt`), or `WINTOMAC_DXMT`.
     Tested with our Direct3D 11 test programs and Warzone 2100's main menu (not its gameplay).
   * D3D12: libvkd3d, or our Metal backend.
+  * D3D12, alternative: Mullion (a DXMT fork, Direct3D straight to Metal: shader model 6.6 including 64-bit
+    atomics, geometry shaders): `make mullion`, convert its `x86_64-windows/{d3d12,d3d12core,dxgi,winemetal}.dll`
+    with the game, and set `WINTOMAC_DXMT=build/mullion` when running. Tested with our test programs only, no game.
   * OpenGL: up to 4.1 via Apple's GL.
 * **Builds scale:**
   * Parallel lifting (byte-identical to serial).

@@ -393,4 +393,18 @@ No Unreal Engine game has been tried.
 * [tessera-macos](https://github.com/suservu123/tessera-macos) (LGPL-2.1+): D3D12 on Metal 4; lowers Nanite's other
   64-bit atomics to 32-bit pairs on M1/M2; uses Apple's Metal Shader Converter.
 * [Mullion](https://github.com/dttdrv/mullion) (LGPL-2.1+): a DXMT fork adding D3D12, with its own DXIL translator.
-  The most promising thing to try next, the way we use DXMT for Direct3D 11.
+  Now tried: see below.
+
+## Mullion as a third D3D12 path
+
+`make mullion` fetches v0.5.1 (SHA-256 checked); it loads like DXMT, from `build/mullion` via `WINTOMAC_DXMT`.
+On an M5 (tests `dx12mu_*`, plus one-off runs of the other `dx12_*` programs):
+
+* Shader model 6.6 tests: 13 pass, including 64-bit atomics, dynamic resources, wave match and compute
+  derivatives, which the vkd3d path can't do. Ray query and mesh shaders: the pipeline is refused (not looked into).
+* Offscreen drawing and asynchronous presentation match the vkd3d path. `dx12_present` differs in one call:
+  `IDXGISwapChain::GetDevice` for the command queue returns E_NOINTERFACE; all frame pixels match.
+* Point-expanding geometry shaders draw.
+* Its pipeline cache threads can hold device references at exit.
+
+Not tried: any game, any Unreal Engine program.

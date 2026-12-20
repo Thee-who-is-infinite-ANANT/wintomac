@@ -98,9 +98,11 @@ SHIM(__wine_unix_call) {  // (handle, code, args)
 // The kernel-mode driver interface DXMT probes for shared resources and keyed mutexes: not offered.
 SHIM(d3dkmt_unsupported) { RET(0xC00000BBu); }   // STATUS_NOT_SUPPORTED
 
+SHIM(NtQuerySemaphore) { RET(0xC00000BBu); }
+
 const Shim shims_dxmt[] = {
 #define E(n) { NULL, #n, sh_##n }
-    E(NtQueryVirtualMemory), E(__wine_unix_call),
+    E(NtQueryVirtualMemory), E(__wine_unix_call), E(NtQuerySemaphore),
 #define K(n) { NULL, #n, sh_d3dkmt_unsupported }
     K(D3DKMTAcquireKeyedMutex),
     K(D3DKMTCloseAdapter),
