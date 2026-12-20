@@ -304,10 +304,11 @@ extern const Shim shims_extra[], shims_pipes[], shims_fibers[], shims_engine[], 
 extern const Shim shims_extra2[];
 extern const Shim shims_opengl[], shims_gl_gen[];
 extern const Shim shims_interp[];
+extern const Shim shims_mullion[];   // mullion.c
 extern const Shim shims_ps5[], shims_ps5_vmem[];   // ps5_shims.c: imports of AnyPS5's Windows libraries (docs/ps5.md)
 const char *rt_extra_ordinal(const char *dll, u16 ord);
 static const Shim *const shim_tables[] = { shims_seh, shims_cxx_eh, shims_kernel32, shims_files, shims_msvcrt, shims_threads, shims_user32,
-                                           shims_misc, shims_d3dcompiler, shims_d3dreflect, shims_com, shims_xaudio2, shims_xinput, shims_dsound, shims_wasapi, shims_winsock, shims_extra, shims_extra2, shims_vulkan, shims_vulkan_gen, shims_opengl, shims_gl_gen, shims_d3d12, shims_d3d12_gen, shims_d3d12_ext, shims_d3d12_pso, shims_dxgi12, shims_interp, shims_advapi32, shims_kernel32x, shims_pipes, shims_fibers, shims_engine, shims_profile, shims_dxmt, shims_crt2, shims_win32x, shims_steam, shims_ps5, shims_ps5_vmem, NULL };
+                                           shims_misc, shims_d3dcompiler, shims_d3dreflect, shims_com, shims_xaudio2, shims_xinput, shims_dsound, shims_wasapi, shims_winsock, shims_extra, shims_extra2, shims_vulkan, shims_vulkan_gen, shims_opengl, shims_gl_gen, shims_d3d12, shims_d3d12_gen, shims_d3d12_ext, shims_d3d12_pso, shims_dxgi12, shims_interp, shims_advapi32, shims_kernel32x, shims_pipes, shims_fibers, shims_engine, shims_profile, shims_dxmt, shims_crt2, shims_win32x, shims_steam, shims_ps5, shims_ps5_vmem, shims_mullion, NULL };
 
 static ShimFn find_shim(const char *dll, const char *name) {
     for (int t = 0; shim_tables[t]; t++)
@@ -405,6 +406,13 @@ static u32 dir_rva(u64 base, int idx, u32 *size) {
 }
 
 static u64 export_lookup(Module *m, const char *name, u16 ordinal, int depth);
+u64 rt_mullion_create_device(u64 target);   // mullion.c
+// The export a program gets; d3d12.dll's device creation goes through mullion.c.
+static u64 bound_export(Module *m, const char *name, u16 ordinal) {
+    u64 t = export_lookup(m, name, ordinal, 0);
+    if (t && !strcasecmp(m->img->name, "d3d12.dll") && t == export_lookup(m, "D3D12CreateDevice", 0, 0)) t = rt_mullion_create_device(t);
+    return t;
+}
 
 static u64 resolve_forwarder(const char *fwd, int depth) {  // "OTHERDLL.Func" or "OTHERDLL.#12"
     const char *dot = strrchr(fwd, '.');
@@ -534,7 +542,7 @@ static void bind_imports(Module *m) {
         Module *dep = mod_by_name(im->dll);
         u64 target = 0;
         if (dep && dep->loaded) {
-            target = export_lookup(dep, im->name, im->ordinal, 0);
+            target = bound_export(dep, im->name, im->ordinal);
             if (!target) rt_log("%s: %s has no export %s", m->img->name, im->dll, im->name ? im->name : "(ordinal)");
         }
         if (!target) {
@@ -597,7 +605,7 @@ u64 rt_module_load(const char *name) {    // LoadLibrary: initialise on first us
 }
 u64 rt_module_export(u64 base, const char *name, u16 ordinal) {
     Module *m = mod_by_base(base);
-    return m && m->loaded ? export_lookup(m, name, ordinal, 0) : 0;
+    return m && m->loaded ? bound_export(m, name, ordinal) : 0;
 }
 const char *rt_module_path(u64 base) { Module *m = mod_by_base(base); return m && m->loaded ? m->path : NULL; }
 u64 rt_module_base_for(u64 addr, u64 *size) {

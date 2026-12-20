@@ -77,13 +77,13 @@ No agent? [Open an issue](.github/ISSUE_TEMPLATE/program-report.md) with what yo
 | **Game library** | the `wintomac` command and a SwiftUI app (below) | add, convert, play and remove tested with a test program |
 | **Runtime-generated code** | trace JIT, x86-64 → arm64 in `MAP_JIT` memory | 14–150x faster than its interpreter; 0.7–2.4x Rosetta's time on loops |
 | **PS5 homebrew** (experimental) | PS5 ELF → [AnyPS5](https://github.com/boykopovar/AnyPS5) relinker → Windows PE → wintomac | test programs run natively; see `docs/ps5.md` |
-| **AirSim Blocks 1.8.1** (Unreal Engine 4, DirectX 11) | recompiled exe + DXMT | early: draws its scene, and a script flew the drone through its control server; flying by keyboard or controller and frame rate not checked. On DirectX 12 (Mullion) it starts and draws its on-screen text, but the 3D scene is black |
+| **AirSim Blocks 1.8.1** (Unreal Engine 4, DirectX 11) | recompiled exe + DXMT | early: draws its scene, and a script flew the drone through its control server; flying by keyboard or controller and frame rate not checked. On DirectX 12 (Mullion) the start view (the drone on the ground) draws with its lighting and post-processing; flying not checked there |
 
 **No AAA game has been run yet.** The one Unreal Engine program tried is the demo above.
 
 ![The AirSim Blocks demo: the drone in flight before a wall of blocks, a sphere, a cone and the sky](docs/media/airsim_blocks.png)
 
-The test suite (102 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
+The test suite (104 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
 
 ## The app
 
@@ -161,7 +161,9 @@ Windows game.exe + DLLs ─► recomp (analysis + lifter) ─► C ─► clang 
   * D3D12: libvkd3d, or our Metal backend.
   * D3D12, alternative: Mullion (a DXMT fork, Direct3D straight to Metal: shader model 6.6 including 64-bit
     atomics, geometry shaders): `make mullion`, convert its `x86_64-windows/{d3d12,d3d12core,dxgi,winemetal}.dll`
-    with the game, and set `WINTOMAC_DXMT=build/mullion` when running. Tested with our test programs only, no game.
+    with the game, and set `WINTOMAC_DXMT=build/mullion` when running. Tested with our test programs, Wicked Engine's
+    editor and the Unreal demo above. wintomac works round a Mullion 0.5.1 bug that loses some render-target clears
+    (`runtime/mullion.c`).
   * OpenGL: up to 4.1 via Apple's GL.
 * **Builds scale:**
   * Parallel lifting (byte-identical to serial).

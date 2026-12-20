@@ -1,0 +1,7 @@
+clear: rgba=64,128,191,255
+bound: rgba=64,128,191,255
+bound with depth: rgba=64,128,191,255
+another pass: rgba=64,128,191,255
+next list: rgba=64,128,191,255
+cleared again: rgba=64,128,191,255
+[exit=0]
