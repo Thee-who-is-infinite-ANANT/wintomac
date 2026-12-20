@@ -17,7 +17,7 @@ Windows game.exe + DLLs ─► recomp (analysis + lifter) ─► C ─► clang 
 | **QuakeSpasm** (OpenGL) | recompiled, including the official build linked at 0x400000 without relocations | playable |
 | **SuperTux 0.7.0** (OpenGL, MSVC build) | recompiled exe + DLLs, C++ exceptions handled by the runtime | playable: a level finished and saved; one crash seen on closing the window, not reproduced |
 | **SuperTuxKart 1.5** (OpenGL 4.1, MinGW build) | recompiled exe + 25 DLLs, 94,000 functions | runs: races render with sound opened; about 110 fps uncapped in a hidden-window benchmark on an Apple M5 |
-| **Warzone 2100 4.7.0** (DirectX 11 via ANGLE; OpenGL, Vulkan) | recompiled exe + DLLs + DXVK, 135,000 functions | verified playable on DirectX 11; the in-game screenshot comes out as noise; its crash-report helper must be set aside |
+| **Warzone 2100 4.7.0** (DirectX 11 via ANGLE; OpenGL, Vulkan) | recompiled exe + DLLs + DXVK, 135,000 functions | verified playable on DirectX 11, including the 3D game itself in a window; the in-game screenshot comes out as noise; its crash-report helper must be set aside |
 | **D3D9/D3D11** | DXVK's own DLLs recompiled → Vulkan bridge → MoltenVK | test programs pixel-exact |
 | **D3D12** | libvkd3d on MoltenVK (default), or our own **D3D12 → Metal** backend (`WINTOMAC_D3D12_BACKEND=metal`) | Microsoft's HelloTriangle renders on both, pixel-identical; Metal path ~2x less CPU per draw |
 | **Runtime-generated code** | trace JIT, x86-64 → arm64 in `MAP_JIT` memory | 14–150x faster than its interpreter; 0.7–2.4x Rosetta's time on loops |
