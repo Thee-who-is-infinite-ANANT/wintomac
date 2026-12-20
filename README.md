@@ -53,6 +53,7 @@ changes this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` tu
   compile with 6 jobs on a 16 GB Apple M5 (about 12 with `WINTOMAC_CGFLAGS=-O1`). Rebuilds only recompile what changed.
 * **No geometry shaders or stream output, and no video playback.** See [docs/aaa_roadmap.md](docs/aaa_roadmap.md).
 * **Programs cannot start other programs.** Named pipes work, `CreateProcess` does not.
+* **Memory protection is not enforced**, and a program cannot catch its own access violations.
 * **No HTTPS through the Windows security API (SSPI)**, and no reading of resources embedded in an `.exe`
   (`FindResource`/`LoadResource`).
 * **No DRM, anti-cheat or kernel drivers**, by design.

@@ -17,8 +17,6 @@ FILE *rt_host_file(u64 p);
 
 // ---- exceptions (registration only; dispatch needs SEH support) ------------------------
 static u64 veh_next = 0x5EED0001;
-SHIM(AddVectoredExceptionHandler) { RET(veh_next++); }
-SHIM(RemoveVectoredExceptionHandler) { RET(1); }
 SHIM(AddVectoredContinueHandler) { RET(veh_next++); }
 SHIM(RemoveVectoredContinueHandler) { RET(1); }
 
@@ -292,7 +290,7 @@ const Shim shims_misc[] = {
     { NULL, "RtlDllShutdownInProgress", sh_RtlDllShutdownInProgress }, { NULL, "NtDelayExecution", sh_NtDelayExecution },
     { NULL, "NtQueryTimerResolution", sh_NtQueryTimerResolution }, { NULL, "NtSetTimerResolution", sh_NtSetTimerResolution },
 #define E(n) { NULL, #n, sh_##n }
-    E(AddVectoredExceptionHandler), E(RemoveVectoredExceptionHandler), E(AddVectoredContinueHandler), E(RemoveVectoredContinueHandler),
+    E(AddVectoredContinueHandler), E(RemoveVectoredContinueHandler),
     E(AllocateLocallyUniqueId),
     E(CreateBitmap), E(CreateCompatibleDC), E(CreateCompatibleBitmap), E(CreateDIBSection), E(SelectObject), E(DeleteDC),
     E(DeleteObject), E(GetDeviceCaps), E(CreateIconIndirect), E(DestroyCursor), E(DestroyIcon), E(IsWindowUnicode),

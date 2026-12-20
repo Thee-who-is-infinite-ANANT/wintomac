@@ -1,0 +1,10 @@
+added 1 1
+raised: 2 args, first 77
+continued
+second handler
+raised: 2 args, first 77
+removed 1
+removed 1
+handlers ran 2
+filter 1
+[exit=0]

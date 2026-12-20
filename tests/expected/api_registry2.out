@@ -1,0 +1,30 @@
+RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\wtmtest", 0, KEY_READ, &k) -> 2
+RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\wtmtest", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, &disp) -> 0
+disp -> 1
+RegCreateKeyExA(HKEY_CURRENT_USER, "software\\WTMTEST", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &sub, &disp) -> 0
+disp -> 2
+RegSetValueExA(k, "Number", 0, REG_DWORD, (BYTE *)&v, 4) -> 0
+RegSetValueExA(k, "Path", 0, REG_SZ, (BYTE *)"C:\\game", 8) -> 0
+RegSetValueExA(k, NULL, 0, REG_SZ, (BYTE *)"default", 8) -> 0
+RegQueryValueExA(k, "path", NULL, &type, NULL, &size) -> 0
+type -> 1
+size -> 8
+RegQueryValueExA(k, "Path", NULL, &type, (BYTE *)buf, &size) -> 234
+size -> 8
+RegQueryValueExA(k, "Path", NULL, &type, (BYTE *)buf, &size) -> 0
+C:\game
+RegQueryValueExA(k, "Missing", NULL, &type, (BYTE *)buf, &size) -> 2
+RegGetValueA(HKEY_CURRENT_USER, "Software\\wtmtest", "Number", RRF_RT_REG_DWORD, &type, buf, &size) -> 0
+12345678
+RegGetValueA(k, NULL, "Number", RRF_RT_REG_SZ, &type, buf, &size) -> 1630
+RegCreateKeyA(k, "Child", &sub) -> 0
+subkey Child
+RegQueryInfoKeyA(k, 0, 0, 0, &keys, 0, 0, &values, 0, 0, 0, 0) -> 0
+1 keys 3 values
+RegDeleteValueA(k, "Path") -> 0
+RegDeleteValueA(k, "Path") -> 2
+RegDeleteKeyA(k, "Child") -> 0
+RegDeleteKeyA(k, "Child") -> 2
+RegDeleteTreeA(HKEY_CURRENT_USER, "Software\\wtmtest") -> 0
+RegCloseKey(k) -> 0
+[exit=0]

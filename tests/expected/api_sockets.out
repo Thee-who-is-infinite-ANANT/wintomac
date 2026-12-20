@@ -1,0 +1,32 @@
+WSAStartup(MAKEWORD(2, 2), &w) -> 0, 0
+bind(s, (struct sockaddr *)&a, sizeof a) -> 0, 0
+listen(s, 4) -> 0, 0
+getsockname(s, (struct sockaddr *)&a, &len) -> 0, 0
+port 1
+ioctlsocket(s, FIONBIO, &nb) -> 0, 0
+(int)accept(s, NULL, NULL) -> -1, 10035
+connect(c, (struct sockaddr *)&a, sizeof a) -> 0, 0
+select(0, &rd, NULL, NULL, &tv) -> 1, 0
+set 1
+accepted 1
+ioctlsocket(p, FIONBIO, &nb) -> 0, 0
+recv(p, buf, sizeof buf, 0) -> -1, 10035
+send(c, "hello", 5, 0) -> 5, 0
+select(0, &rd, NULL, NULL, &tv) -> 1, 0
+ioctlsocket(p, FIONREAD, &avail) -> 0, 0
+avail 5
+recv(p, buf, 2, MSG_PEEK) -> 2, 0
+recv(p, buf, sizeof buf, 0) -> 5, 0
+hello
+setsockopt(c, IPPROTO_TCP, TCP_NODELAY, (char *)&one, sizeof one) -> 0, 0
+shutdown(c, SD_SEND) -> 0, 0
+select(0, &rd, NULL, NULL, &tv) -> 1, 0
+recv(p, buf, sizeof buf, 0) -> 0, 0
+closesocket(c) -> 0, 0
+closesocket(p) -> 0, 0
+closesocket(s) -> 0, 0
+closesocket(s) -> -1, 10038
+getaddrinfo("localhost", "80", &hints, &res) -> 0, 0
+127.0.0.1
+WSACleanup() -> 0, 0
+[exit=0]

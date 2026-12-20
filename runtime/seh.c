@@ -509,9 +509,47 @@ static void unhandled(Ctx *c, u64 rec, u64 ctx) {
 }
 SHIM(UnhandledExceptionFilter) { RET(0); }  // EXCEPTION_CONTINUE_SEARCH
 
+// Vectored handlers run before the frame-based (__try) search, newest "first" ones leading.
+#define MAX_VEH 64
+static struct { u64 handle, fn; } veh[MAX_VEH];
+static int nveh;
+static u64 veh_next = 0x5EED0001;
+static pthread_mutex_t veh_lock = PTHREAD_MUTEX_INITIALIZER;
+SHIM(AddVectoredExceptionHandler) {  // (first, handler)
+    u64 h = 0;
+    pthread_mutex_lock(&veh_lock);
+    if (nveh < MAX_VEH) {
+        int at = (u32)A1 ? 0 : nveh;
+        memmove(&veh[at + 1], &veh[at], (size_t)(nveh - at) * sizeof *veh);
+        h = veh_next++; veh[at].handle = h; veh[at].fn = A2; nveh++;
+    }
+    pthread_mutex_unlock(&veh_lock);
+    RET(h);
+}
+SHIM(RemoveVectoredExceptionHandler) {
+    int found = 0;
+    pthread_mutex_lock(&veh_lock);
+    for (int i = 0; i < nveh && !found; i++)
+        if (veh[i].handle == A1) { memmove(&veh[i], &veh[i + 1], (size_t)(--nveh - i) * sizeof *veh); found = 1; }
+    pthread_mutex_unlock(&veh_lock);
+    RET(found);
+}
+static int vectored(Ctx *c, u64 rec, u64 ctx) {   // 1: a handler asked to continue execution
+    u64 fns[MAX_VEH]; int n;
+    pthread_mutex_lock(&veh_lock);
+    for (n = 0; n < nveh; n++) fns[n] = veh[n].fn;
+    pthread_mutex_unlock(&veh_lock);
+    for (int i = 0; i < n; i++) {
+        u64 ptrs = scratch(); ST64(ptrs, rec); ST64(ptrs + 8, ctx);   // EXCEPTION_POINTERS
+        u64 args[1] = { ptrs };
+        if ((i32)rt_guest_call(c, fns[i], 1, args) == -1) return 1;
+    }
+    return 0;
+}
+
 static void raise(Ctx *c, u64 rec, u64 ctx) {
     if (trace()) rt_log("raise %08x at %llx", LD32(rec), (unsigned long long)LD64(rec + 16));
-    if (dispatch(c, rec, ctx)) { load(c, ctx); c->r[RSP] = CR(ctx, RSP) - 8; return; }  // continue: return to caller
+    if (vectored(c, rec, ctx) || dispatch(c, rec, ctx)) { load(c, ctx); c->r[RSP] = CR(ctx, RSP) - 8; return; }  // continue: return to caller
     unhandled(c, rec, ctx);
     load(c, ctx); c->r[RSP] = CR(ctx, RSP) - 8;
 }
@@ -522,7 +560,7 @@ void rt_raise_hw(Ctx *c, u64 ip, u32 code) {
     u64 rec = scratch(), ctx = scratch();
     capture(c, ctx, ip, c->r[RSP]);
     ST32(rec, code); ST32(rec + 4, 0); ST64(rec + 16, ip); ST32(rec + 24, 0);
-    if (dispatch(c, rec, ctx)) {
+    if (vectored(c, rec, ctx) || dispatch(c, rec, ctx)) {
         rt_log("exception 0x%08x at 0x%llx: a handler asked to continue execution at the faulting instruction (unsupported)", code, (unsigned long long)ip);
         _exit(3);
     }
@@ -622,6 +660,7 @@ SHIM(__C_specific_handler) {  // (rec, establisher, ctx, disp)
 
 const Shim shims_seh[] = {
 #define E(n) { NULL, #n, sh_##n }
+    E(AddVectoredExceptionHandler), E(RemoveVectoredExceptionHandler),
     E(RtlAddFunctionTable), E(RtlDeleteFunctionTable), E(RaiseException), E(RtlRaiseException), E(RtlUnwindEx), E(RtlUnwind), E(RtlRestoreContext), E(RtlCaptureContext),
     E(RtlLookupFunctionEntry), E(RtlPcToFileHeader), E(RtlVirtualUnwind), E(RtlCaptureStackBackTrace),
     E(__C_specific_handler), E(SetUnhandledExceptionFilter), E(UnhandledExceptionFilter),

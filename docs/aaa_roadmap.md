@@ -16,3 +16,23 @@ Ten steps after Warzone 2100 ran on Direct3D 11 (December 2026). Each "done" has
 | 10 | A larger Direct3D 11 game, then Direct3D 12 | **Not started.** |
 
 Copy protection and anti-cheat are out of scope.
+
+## Engine support (second round)
+
+| Added | Test |
+|---|---|
+| Fibers and fiber-local storage (job systems) | `api_engine` |
+| Timer queues, work items, registered waits, synchronisation barriers | `api_engine` |
+| `ReadFileEx`/`WriteFileEx` with completion routines | `api_engine` |
+| I/O completion ports for files (asset streaming) | `api_iocp` |
+| Vectored exception handlers, for raised exceptions and traps | `api_faults` |
+| Mapped files report `MEM_MAPPED` | `api_filemap` |
+| GPU vendor libraries (NVAPI, AGS, ...) report as absent | |
+| Named events, mutexes, semaphores; APCs; `CREATE_SUSPENDED` | `api_thread_sync` |
+
+Known gaps found on the way:
+
+* `VirtualProtect` does not enforce protection, and reserved memory already counts as committed. macOS pages are
+  16 KB where Windows' are 4 KB, so this needs care.
+* A real access violation is not turned into a Windows exception, so `__try` and vectored handlers cannot catch it.
+* Completion ports do not take sockets.
