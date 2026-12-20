@@ -374,3 +374,23 @@ Metal backend already outruns it on CPU overhead.
 * Run HelloTriangle on Metal:
   `cd build/samples/HelloTriangle && WINTOMAC_D3D12_BACKEND=metal SDL_AUDIO_DRIVER=dummy ../../hellotriangle.bin D3D12HelloTriangle.exe`
   (after `make dx12-sample`).
+
+## 64-bit atomics (the first Nanite requirement)
+
+`third_party/spirv-cross-patches` makes SPIRV-Cross emit Metal's 64-bit unsigned `atomic_max` / `atomic_min`, on
+buffers and on `RG32Uint` textures. `make atomic64-test` runs both on the GPU (checked on an M5). Metal returns no old
+value and has no 64-bit add, exchange or groupshared atomics, so shaders using those are still refused.
+
+Not done: this has not been run from a D3D12 program (our DXIL test shader also needs add and groupshared atomics,
+and building DXC to make a new one downloads its sources), and the default vkd3d path still has no 64-bit atomics.
+Nanite also needs SM 6.6 dynamic resources, a fuller `ExecuteIndirect` and compute-side derivatives or mesh shaders.
+No Unreal Engine game has been tried.
+
+## Related projects (read in December 2026; their claims are their own)
+
+* [sahib453/WinMac](https://github.com/sahib453/WinMac) (GPL-3.0): runs one Xbox title through CrossOver Wine, with
+  its own Metal backend. Worth studying: `docs/metal/ARCHITECTURE.md` and its binding / indirect probe shaders.
+* [tessera-macos](https://github.com/suservu123/tessera-macos) (LGPL-2.1+): D3D12 on Metal 4; lowers Nanite's other
+  64-bit atomics to 32-bit pairs on M1/M2; uses Apple's Metal Shader Converter.
+* [Mullion](https://github.com/dttdrv/mullion) (LGPL-2.1+): a DXMT fork adding D3D12, with its own DXIL translator.
+  The most promising thing to try next, the way we use DXMT for Direct3D 11.

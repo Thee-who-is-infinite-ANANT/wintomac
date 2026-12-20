@@ -85,7 +85,7 @@ changes this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` tu
   * D3D11, alternative: DXMT (Direct3D straight to Metal, has geometry shaders), used by converting its DLLs
     with the game: `make dxmt`, then `python -m recomp game.exe third_party/dxmt/v0.81/x86_64-windows/{d3d11,dxgi,winemetal}.dll -o ...`.
     The program looks for the native part in a `dxmt` folder beside it (`build/dxmt`), or `WINTOMAC_DXMT`.
-    Tested with our Direct3D 11 test programs only, not yet with a game.
+    Tested with our Direct3D 11 test programs and Warzone 2100's main menu (not its gameplay).
   * D3D12: libvkd3d, or our Metal backend.
   * OpenGL: up to 4.1 via Apple's GL.
 * **Builds scale:**

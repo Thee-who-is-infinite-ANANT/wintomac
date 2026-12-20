@@ -1,0 +1,62 @@
+diff --git a/spirv_msl.cpp b/spirv_msl.cpp
+index a5cf13f..12f15ff 100644
+--- a/spirv_msl.cpp
++++ b/spirv_msl.cpp
+@@ -11002,7 +11002,56 @@ void CompilerMSL::emit_atomic_func_op(uint32_t result_type, uint32_t result_id,
+ 		use_native_image_atomic = false;
+ 
+ 	if (type.width == 64)
+-		SPIRV_CROSS_THROW("MSL currently does not support 64-bit atomics.");
++	{
++		// Metal (3.1, Apple8+) has 64-bit unsigned min/max only, returning nothing: enough for a visibility buffer.
++		if ((opcode != OpAtomicUMax && opcode != OpAtomicUMin) || !msl_options.supports_msl_version(3, 1))
++			SPIRV_CROSS_THROW("MSL only supports 64-bit unsigned atomic min/max (MSL 3.1).");
++		if (ptr_type.storage == StorageClassWorkgroup)
++			SPIRV_CROSS_THROW("MSL has no 64-bit atomics in threadgroup memory.");
++
++		// The old value does not exist in MSL, so refuse a shader that reads it. Scanning the operand words of all
++		// function bodies can only err towards refusing (a literal that happens to equal the id).
++		uint32_t mentions = 0;
++		bool in_function = false;
++		for (size_t i = 5; i < ir.spirv.size() && (ir.spirv[i] >> 16) != 0; i += ir.spirv[i] >> 16)
++		{
++			in_function = in_function || Op(ir.spirv[i] & 0xffff) == OpFunction;
++			for (size_t j = i + 1; in_function && j < i + (ir.spirv[i] >> 16) && j < ir.spirv.size(); j++)
++				mentions += ir.spirv[j] == result_id;
++		}
++		if (mentions > 1)
++			SPIRV_CROSS_THROW("MSL cannot return the old value of a 64-bit atomic.");
++
++		string metal_op = opcode == OpAtomicUMax ? "atomic_max" : "atomic_min";
++		string call;
++		if (check_atomic_image(obj))
++		{
++			auto obj_expression = to_expression(obj);
++			auto split_index = obj_expression.find_first_of('@');
++			auto *image_var = maybe_get_backing_variable(obj);
++			// The address is unresolved in a pass that will be thrown away (check_atomic_image forces a recompile).
++			bool unresolved = split_index == string::npos;
++			if ((unresolved && !is_forcing_recompilation()) || (image_var && get<SPIRType>(image_var->basetype).image.arrayed))
++				SPIRV_CROSS_THROW("Unsupported 64-bit image atomic.");
++			if (unresolved)
++				return;
++			call = join(obj_expression.substr(0, split_index), ".", metal_op, "(", obj_expression.substr(split_index + 1),
++			            ", ulong4(", to_expression(op1), "))");
++		}
++		else
++		{
++			auto *buffer_var = maybe_get_backing_variable(obj);
++			string space = buffer_var && ptr_type.storage != StorageClassPhysicalStorageBuffer ?
++			               get_argument_address_space(*buffer_var) : string("device");
++			call = join(metal_op, "_explicit((", space, " atomic_ulong*)&", to_enclosed_expression(obj), ", ulong(",
++			            to_expression(op1), "), memory_order_relaxed)");
++		}
++		if (needs_frag_discard_checks())
++			statement("if (!", builtin_to_glsl(BuiltInHelperInvocation, StorageClassInput), ")");
++		statement(call, ";");
++		flush_all_atomic_capable_variables();
++		return;
++	}
+ 
+ 	auto remapped_type = type;
+ 	remapped_type.basetype = expected_type;

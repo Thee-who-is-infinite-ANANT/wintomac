@@ -7,6 +7,10 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 D=$ROOT/third_party/spirv-cross
 mkdir -p "$D" && cd "$D"
 [ -d src ] || git clone -q --depth 1 --branch $TAG https://github.com/KhronosGroup/SPIRV-Cross.git src
+# our patches (third_party/spirv-cross-patches): each is skipped when already applied
+for p in "$ROOT"/third_party/spirv-cross-patches/*.patch; do
+    git -C src apply --reverse --check "$p" 2>/dev/null || git -C src apply "$p"
+done
 mkdir -p build && cd build
 cmake ../src -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DSPIRV_CROSS_ENABLE_TESTS=OFF -DSPIRV_CROSS_SHARED=OFF -DSPIRV_CROSS_STATIC=ON \
       -DSPIRV_CROSS_CLI=ON -DCMAKE_INSTALL_PREFIX="$D/install" >cmake.log 2>&1

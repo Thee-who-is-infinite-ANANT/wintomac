@@ -369,6 +369,8 @@ static HRESULT create_resource(MDevice *d, const D3D12_HEAP_PROPERTIES *hp, D3D1
         if (!(desc->Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)) u |= MTLTextureUsageShaderRead;
         if (desc->Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) u |= MTLTextureUsageRenderTarget;
         if (desc->Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) u |= MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
+        // 64-bit image atomic max (a visibility buffer) is done on RG32Uint textures
+        if ((u & MTLTextureUsageShaderWrite) && td.pixelFormat == MTLPixelFormatRG32Uint) u |= MTLTextureUsageShaderAtomic;
         td.usage = u;
         td.storageMode = MTLStorageModePrivate;
         td.hazardTrackingMode = MTLHazardTrackingModeTracked;

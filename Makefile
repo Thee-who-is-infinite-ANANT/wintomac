@@ -22,7 +22,11 @@ SPVC_LIBS := $(SPVC)/lib/libspirv-cross-msl.a $(SPVC)/lib/libspirv-cross-glsl.a 
 LDFLAGS  += -framework Metal -framework Foundation -framework AppKit -framework QuartzCore $(SPVC_LIBS) -lc++
 TESTS    := $(basename $(notdir $(wildcard tests/src/*.c tests/src/*.cpp)))
 
-.PHONY: wine wine-run regress-copyelim test check recomp clean vkd3d dxvk zydis spirv-cross dx12mtl-bench interp-fuzz steam-gen dx12-sample jit-a64-selftest link package
+.PHONY: wine wine-run regress-copyelim test check recomp clean vkd3d dxvk zydis spirv-cross dx12mtl-bench interp-fuzz atomic64-test steam-gen dx12-sample jit-a64-selftest link package
+
+# 64-bit atomic min/max for the Metal backend, run on the GPU (needs glslang)
+atomic64-test: $(SPVC_LIBS)
+	./tools/test_atomic64.sh
 
 # vkd3d-shader (HLSL compiler for the native d3dcompiler + test shaders): make vkd3d
 vkd3d: $(VKD3D)/lib/libvkd3d-shader.dylib

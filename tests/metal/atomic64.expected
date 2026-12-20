@@ -1,0 +1,3 @@
+buffer max 40000000003ff min 10000000000
+image 3fd00000003fc 3fe00000003fd 3ff00000003fe 40000000003ff
+refused: MSL cannot return the old value of a 64-bit atomic.
