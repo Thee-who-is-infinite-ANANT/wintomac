@@ -64,9 +64,15 @@ static const char *const SUB27[] = { VOICE_COMMON("V_GetVoiceDetails27"), NULL }
 static const char *const MAS28[] = { VOICE_COMMON("V_GetVoiceDetails"), "M_GetChannelMask", NULL };
 static const char *const MAS27[] = { VOICE_COMMON("V_GetVoiceDetails27"), NULL };
 
+// Effects are not processed (chains play dry), but the reverb object itself must exist: engines report an error if not.
+static const char *const FX[] = { "FX_QueryInterface", "FX_AddRef", "FX_Release", NULL };
+typedef struct { u64 vtbl; u32 refs; } GEffect;
+static u64 *vt_fx;
+
 static u64 *vt_eng[2], *vt_voice[2][3];  // [is28][kind]
 static void init_vtables(void) {
     static int done; if (done) return; done = 1;
+    vt_fx = rt_com_vtable("XA2", FX);
     vt_eng[0] = rt_com_vtable("XA2", ENG27); vt_eng[1] = rt_com_vtable("XA2", ENG28);
     vt_voice[0][K_SOURCE] = rt_com_vtable("XA2", SRC27); vt_voice[1][K_SOURCE] = rt_com_vtable("XA2", SRC28);
     vt_voice[0][K_SUBMIX] = rt_com_vtable("XA2", SUB27); vt_voice[1][K_SUBMIX] = rt_com_vtable("XA2", SUB28);
@@ -233,7 +239,17 @@ SHIM(XAudio2Create) {
     RET(hr);
 }
 SHIM(XAudio2CreateWithVersionInfo) { sh_XAudio2Create(c); }
-SHIM(XAudio2CreateReverb) { rt_log("xaudio2: XAudio2CreateReverb not supported yet"); if (A1) ST64(A1, 0); RET(E_NOTIMPL_); }
+SHIM(XA2_FX_QueryInterface) { if (A3) ST64(A3, A1); ((GEffect *)A1)->refs++; RET(0); }
+SHIM(XA2_FX_AddRef) { RET(++((GEffect *)A1)->refs); }
+SHIM(XA2_FX_Release) { GEffect *f = (GEffect *)A1; u32 n = --f->refs; if (!n) free(f); RET(n); }
+SHIM(XAudio2CreateReverb) {   // (IUnknown **apo, flags)
+    init_vtables();
+    GEffect *f = calloc(1, sizeof *f);
+    f->vtbl = (u64)vt_fx; f->refs = 1;
+    if (!A1) { free(f); RET(0x80004003u); }
+    ST64(A1, (u64)f);
+    RET(0);
+}
 SHIM(CreateAudioReverb) { sh_XAudio2CreateReverb(c); }
 SHIM(CreateAudioVolumeMeter) { if (A1) ST64(A1, 0); RET(E_NOTIMPL_); }
 
@@ -267,6 +283,7 @@ const Shim shims_xaudio2[] = {
 #define M(n) { NULL, "__wintomac_XA2_" #n, sh_XA2_##n }
     E(XAudio2Create), E(XAudio2CreateWithVersionInfo), E(XAudio2CreateReverb), E(CreateAudioReverb), E(CreateAudioVolumeMeter),
     E(X3DAudioInitialize), E(X3DAudioCalculate),
+    M(FX_QueryInterface), M(FX_AddRef), M(FX_Release),
     M(QueryInterface), M(AddRef), M(Release), M(RegisterForCallbacks), M(UnregisterForCallbacks), M(CreateSourceVoice),
     M(CreateSubmixVoice), M(CreateMasteringVoice), M(CreateMasteringVoice27), M(StartEngine), M(StopEngine), M(CommitChanges),
     M(GetPerformanceData), M(SetDebugConfiguration), M(GetDeviceCount), M(GetDeviceDetails), M(Initialize),

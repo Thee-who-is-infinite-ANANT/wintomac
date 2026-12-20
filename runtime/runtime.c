@@ -185,6 +185,10 @@ void rt_cpuid(Ctx *c) {
                | (1u<<27)|(1u<<28)|(1u<<29);                                             // osxsave avx f16c
             break;
     case 7: if (sub == 0) b = (1u<<3)|(1u<<5)|(1u<<8)|(1u<<19); break;                  // bmi1 avx2 bmi2 adx
+    case 0xb: {   // topology: level 0 = threads per core (1), level 1 = logical processors (engines divide the two)
+        u32 n = sub == 0 ? 1 : sub == 1 ? (u32)sysconf(_SC_NPROCESSORS_ONLN) : 0;
+        a = 0; b = n; cc = (sub & 0xff) | (n ? (sub + 1) << 8 : 0); break;
+    }
     case 0xd: if (sub == 0) { a = 7; b = 0x340; cc = 0x340; } break;                     // xcr0 x87|sse|avx, 832-byte area
     case 0x80000000: a = 0x80000004; break;
     case 0x80000001: cc = (1u<<0)|(1u<<5); d = (1u<<29)|(1u<<11)|(1u<<27); break;       // lahf, lzcnt / lm, syscall, rdtscp
@@ -499,8 +503,15 @@ static void map_image(Module *m, const char *path) {
 // Exports that only exist by ordinal in the real DLLs.
 static const char *ordinal_name(const char *dll, u16 ord) {
     if (!strncasecmp(dll, "xinput", 6)) {
+        if (ord == 2) return "XInputGetState";
+        if (ord == 3) return "XInputSetState";
+        if (ord == 4) return "XInputGetCapabilities";
         if (ord == 100) return "XInputGetStateEx";
         if (ord == 103) return "XInputPowerOffController";
+    }
+    if (!strncasecmp(dll, "xaudio2_9", 9)) {
+        static const char *const n[] = { 0, "XAudio2Create", "CreateAudioReverb", "CreateAudioVolumeMeter", 0, "X3DAudioCalculate", "X3DAudioInitialize" };
+        return ord < sizeof n / sizeof *n ? n[ord] : NULL;
     }
     const char *x = rt_extra_ordinal(dll, ord); if (x) return x;
     if (!strncasecmp(dll, "ws2_32", 6) || !strncasecmp(dll, "wsock32", 7)) return rt_winsock_ordinal(ord);

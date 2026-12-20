@@ -407,4 +407,8 @@ On an M5 (tests `dx12mu_*`, plus one-off runs of the other `dx12_*` programs):
 * Point-expanding geometry shaders draw.
 * Its pipeline cache threads can hold device references at exit.
 
+**First real program: Wicked Engine 0.72.156** (MIT, its Windows editor, Direct3D 12 by default): the engine
+initialises, the editor's interface and grid draw, and a lit teapot model loaded from `startup.lua` draws correctly.
+A particle scene (`emitter_fluid_50k`) loaded but showed no particles; not investigated. Audio effects play dry.
+
 Not tried: any game, any Unreal Engine program.

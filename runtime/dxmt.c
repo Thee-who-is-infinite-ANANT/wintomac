@@ -99,10 +99,11 @@ SHIM(__wine_unix_call) {  // (handle, code, args)
 SHIM(d3dkmt_unsupported) { RET(0xC00000BBu); }   // STATUS_NOT_SUPPORTED
 
 SHIM(NtQuerySemaphore) { RET(0xC00000BBu); }
+SHIM(NtQueryInformationThread) { RET(0xC0000003u); }   // STATUS_INVALID_INFO_CLASS: asked for a thread name
 
 const Shim shims_dxmt[] = {
 #define E(n) { NULL, #n, sh_##n }
-    E(NtQueryVirtualMemory), E(__wine_unix_call), E(NtQuerySemaphore),
+    E(NtQueryVirtualMemory), E(__wine_unix_call), E(NtQuerySemaphore), E(NtQueryInformationThread),
 #define K(n) { NULL, #n, sh_d3dkmt_unsupported }
     K(D3DKMTAcquireKeyedMutex),
     K(D3DKMTCloseAdapter),
