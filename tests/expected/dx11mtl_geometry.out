@@ -1,0 +1,6 @@
+pixel 16,16 ffff0000
+pixel 48,16 ffff00ff
+pixel 16,48 ffffff00
+pixel 48,48 ffffffff
+pixel 32,32 00000000
+[exit=0]

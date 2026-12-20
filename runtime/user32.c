@@ -189,6 +189,9 @@ static u64 create_window(Ctx *c, int wide) {
     } else {
         win->sdl = SDL_CreateWindow(t, w, h, SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE | ((style & WS_VISIBLE) && !headless() ? 0 : SDL_WINDOW_HIDDEN));
         if (!win->sdl) { rt_log("SDL_CreateWindow failed: %s", SDL_GetError()); free(t); free(win); return 0; }
+        // DXMT asks for the layer from whichever thread makes the swap chain; a view can only be made on this one.
+        extern int rt_dxmt_active(void);
+        if (rt_dxmt_active() && pthread_main_np()) win->view = SDL_Metal_CreateView(win->sdl);
         // Launched from a terminal we are not a bundled app, so macOS won't bring us forward on its own.
         const char *pos = getenv("WINTOMAC_WINDOW_POS");  // "x,y" overrides CW_USEDEFAULT placement
         int px, py;

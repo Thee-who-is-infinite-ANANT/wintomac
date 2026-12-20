@@ -379,7 +379,7 @@ check: $(foreach t,$(TESTS),build/$(t).bin)
 	  case $$t in dx12mtl_*) be=metal;; *) be=;; esac; \
 	  run=$$t.exe; case $$t in layout_*) mkdir -p build/layout/bin; cp build/$$t.exe build/layout/bin/; \
 	    echo from-the-parent > build/layout/data.txt; run=layout/bin/$$t.exe;; esac; \
-	  (cd build && DXVK_LOG_LEVEL=none WINTOMAC_D3D12_BACKEND=$$be WINTOMAC_STEAM_API=$(CURDIR)/build/libmock_steam_api.dylib ./$$t.bin $$run > $$t.out 2>&1; echo "[exit=$$?]" >> $$t.out); \
+	  (cd build && DXVK_LOG_LEVEL=none DXMT_LOG_LEVEL=none DXMT_LOG_PATH=none WINTOMAC_D3D12_BACKEND=$$be WINTOMAC_STEAM_API=$(CURDIR)/build/libmock_steam_api.dylib ./$$t.bin $$run > $$t.out 2>&1; echo "[exit=$$?]" >> $$t.out); \
 	  if [ -f tests/expected/$$t.out ]; then exp=tests/expected/$$t.out; \
 	  else $(MAKE) -s build/$$t.native && (./build/$$t.native; echo "[exit=$$?]") > build/$$t.expected 2>&1; exp=build/$$t.expected; fi; \
 	  if diff -u $$exp build/$$t.out > build/$$t.diff; then echo "PASS $$t"; pass=$$((pass+1)); else echo "FAIL $$t"; cat build/$$t.diff; fail=$$((fail+1)); fi; \
@@ -419,3 +419,32 @@ ps5-check:
 .PHONY: ps5-draw
 ps5-draw: $(RT_OBJS)
 	@tools/ps5_gfx_check.sh $(PS5DRAW)
+
+# Direct3D 11 on Metal (DXMT, third_party/dxmt: LGPL-2.1+). Its DLLs are recompiled like DXVK's; its native half
+# is loaded at run time from build/dxmt, next to our stand-ins for the two Wine libraries it uses.
+DXMT := third_party/dxmt/v0.81
+DXMT_DLLS := $(DXMT)/x86_64-windows/d3d11.dll $(DXMT)/x86_64-windows/dxgi.dll $(DXMT)/x86_64-windows/winemetal.dll
+build/dxmt/%.so: runtime/dxmt_stubs/%.c
+	@mkdir -p build/dxmt
+	$(CC) -O2 -dynamiclib -install_name @rpath/$*.so -o $@ $<
+# fetched once and checked against the release's SHA-256
+DXMT_SHA := 476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3
+$(DXMT)/aarch64-unix/winemetal.so:
+	@mkdir -p third_party/dxmt/download
+	cd third_party/dxmt/download && { test -f dxmt-v0.81.tar.gz || curl -fsSLO https://github.com/3Shain/dxmt/releases/download/v0.81/dxmt-v0.81.tar.gz; }
+	cd third_party/dxmt/download && echo "$(DXMT_SHA)  dxmt-v0.81.tar.gz" | shasum -a 256 -c -
+	tar xzf third_party/dxmt/download/dxmt-v0.81.tar.gz -C third_party/dxmt
+$(DXMT_DLLS): $(DXMT)/aarch64-unix/winemetal.so ;
+build/dxmt/winemetal.so: $(DXMT)/aarch64-unix/winemetal.so
+	@mkdir -p build/dxmt
+	cp $< $@
+.PHONY: dxmt
+dxmt: build/dxmt/ntdll.so build/dxmt/winemac.so build/dxmt/winemetal.so
+# dx11mtl_*: Direct3D 11 tests on DXMT
+DLLS_dx11mtl_geometry = $(DXMT_DLLS)
+DLLS_dx11mtl_thread = $(DXMT_DLLS)
+DX11MTL_TESTS := $(patsubst tests/src/%.c,%,$(wildcard tests/src/dx11mtl_*.c))
+$(DX11MTL_TESTS:%=build/%.exe): build/%.exe: tests/src/%.c
+	@mkdir -p build
+	$(WINCC) -O2 -o $@ $< -ld3d11 -ld3dcompiler_47 -ldxgi -lgdi32
+$(DX11MTL_TESTS:%=build/%.bin): | dxmt

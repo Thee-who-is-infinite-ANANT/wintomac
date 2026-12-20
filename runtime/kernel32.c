@@ -146,6 +146,10 @@ SHIM(GetProcAddress) {
     const char *name = A2 >= 0x10000 ? (const char *)A2 : NULL;
     int ours = mod != PSEUDO_MODULE && rt_module_path(mod);
     if (ours) t = rt_module_export(mod, name, name ? 0 : (u16)A2);
+    // Wine's data export: a variable holding the unix-call dispatcher (runtime/dxmt.c)
+    if (!t && name && !strcmp(name, "__wine_unix_call_dispatcher")) {
+        static u64 dispatcher; dispatcher = rt_thunk_for(NULL, "__wine_unix_call"); RET(&dispatcher);
+    }
     // A recompiled DLL exports only what it exports: AnyPS5's loader probes each library for a name and then for
     // its NID, so answering "puts" from libSceLibcInternal.prx with our Win64 CRT shim would be wrong.
     if (!t && name && mod && !(ours && mod != rt_image_base)) t = rt_thunk_for(NULL, name);   // NULL module: no such DLL

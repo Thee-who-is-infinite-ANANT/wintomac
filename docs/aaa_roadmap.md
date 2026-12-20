@@ -49,6 +49,14 @@ Known gaps found on the way:
   16 KB where Windows' are 4 KB, so this needs care.
 * A real access violation is not turned into a Windows exception, so `__try` and vectored handlers cannot catch it.
 * Completion ports do not take sockets.
-* Direct3D 11 geometry shaders are accepted but draw nothing: Metal has no geometry stage (`MoltenVK`). This is
-  the largest graphics gap found; it needs the stage rewritten as compute or mesh shaders.
+* Geometry shaders draw nothing on the DXVK path (MoltenVK has no geometry stage) or on Direct3D 12.
+  Direct3D 11 has them through DXMT (below).
 * C text mode translates line endings when reading, not when writing.
+
+## Direct3D 11 on Metal (DXMT)
+
+`make dxmt` fetches DXMT v0.81 (LGPL-2.1+). Its `d3d11.dll`, `dxgi.dll` and `winemetal.dll` are recompiled like
+any other library; `runtime/dxmt.c` answers the calls they would make into Wine and passes them to DXMT's native
+`winemetal.so`. All our Direct3D 11 test programs give the same results on it as on DXVK, and geometry shaders
+draw (`dx11mtl_geometry`). Creating and presenting a swap chain from a render thread works (`dx11mtl_thread`).
+Not yet tried with a game, and what appears in a visible window has not been checked.

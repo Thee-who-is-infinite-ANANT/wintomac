@@ -53,7 +53,8 @@ changes this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` tu
   compile with 6 jobs on a 16 GB Apple M5 (about 12 with `WINTOMAC_CGFLAGS=-O1`). Rebuilds only recompile what changed.
 * **No geometry shaders or stream output, and no video playback.** See [docs/aaa_roadmap.md](docs/aaa_roadmap.md).
 * **Programs cannot start other programs.** Named pipes work, `CreateProcess` does not.
-* **Geometry shaders draw nothing.** Metal has no such stage; tessellation and compute work.
+* **Geometry shaders draw nothing on the default Direct3D 11 path** (DXVK). Build with DXMT instead (below) for
+  them; Direct3D 12 and OpenGL still lack them.
 * **Memory protection is not enforced**, and a program cannot catch its own access violations.
 * **No HTTPS through the Windows security API (SSPI)**, and no reading of resources embedded in an `.exe`
   (`FindResource`/`LoadResource`).
@@ -81,6 +82,10 @@ changes this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` tu
 * **Graphics:**
   * Vulkan: generated thunks into MoltenVK.
   * D3D9 and D3D11: DXVK, recompiled.
+  * D3D11, alternative: DXMT (Direct3D straight to Metal, has geometry shaders), used by converting its DLLs
+    with the game: `make dxmt`, then `python -m recomp game.exe third_party/dxmt/v0.81/x86_64-windows/{d3d11,dxgi,winemetal}.dll -o ...`.
+    The program looks for the native part in a `dxmt` folder beside it (`build/dxmt`), or `WINTOMAC_DXMT`.
+    Tested with our Direct3D 11 test programs only, not yet with a game.
   * D3D12: libvkd3d, or our Metal backend.
   * OpenGL: up to 4.1 via Apple's GL.
 * **Builds scale:**
