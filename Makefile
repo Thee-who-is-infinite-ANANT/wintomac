@@ -233,6 +233,7 @@ DLLS_dx11_instanced = $(DXVK)/d3d11.dll $(DXVK)/dxgi.dll
 DLLS_dx11_readback = $(DXVK)/d3d11.dll $(DXVK)/dxgi.dll
 DLLS_dx11_engine = $(DXVK)/d3d11.dll $(DXVK)/dxgi.dll
 DLLS_dx11_formats = $(DXVK)/d3d11.dll $(DXVK)/dxgi.dll
+DLLS_dx11_stages = $(DXVK)/d3d11.dll $(DXVK)/dxgi.dll
 
 # Direct3D 12: d3d12.dll is runtime/d3d12.c over Wine's libvkd3d (native); COM thunks generated from vkd3d's
 # headers. Tests are also built natively against libvkd3d (same API, no thunks) as the pixel reference.

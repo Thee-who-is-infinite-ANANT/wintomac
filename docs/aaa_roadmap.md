@@ -35,6 +35,10 @@ Copy protection and anti-cheat are out of scope.
 | Version checks, truncated module paths | `api_process_info` |
 | Thread-pool I/O callbacks, cleanup groups, scatter reads, processor sets | `api_threadpool` |
 | File system behaviour, text conversion and case mapping | `api_filesystem`, `api_strings` |
+| Text-mode reading of Windows line endings | `api_crt_file` |
+| Compute, indirect dispatch, deferred contexts, queries, mipmaps | `dx11_engine` |
+| BC1/3/4/5/7 textures, 4x anti-aliasing | `dx11_formats` |
+| Tessellation | `dx11_stages` |
 
 Known gaps found on the way:
 
@@ -42,4 +46,6 @@ Known gaps found on the way:
   16 KB where Windows' are 4 KB, so this needs care.
 * A real access violation is not turned into a Windows exception, so `__try` and vectored handlers cannot catch it.
 * Completion ports do not take sockets.
-* C text mode does not translate line endings.
+* Direct3D 11 geometry shaders are accepted but draw nothing: Metal has no geometry stage (`MoltenVK`). This is
+  the largest graphics gap found; it needs the stage rewritten as compute or mesh shaders.
+* C text mode translates line endings when reading, not when writing.
