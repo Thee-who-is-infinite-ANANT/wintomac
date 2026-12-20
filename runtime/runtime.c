@@ -247,6 +247,7 @@ void rt_handle_close(u64 h) {
     u64 i = (h - 0x1000) / 4;
     if (h < 0x1000 || i >= MAX_HANDLES) return;
     if (handles[i].kind == H_FILE && handles[i].owns_fd && handles[i].host > 2) { rt_pipe_closed((int)handles[i].host); close((int)handles[i].host); }
+    if (handles[i].kind == H_WAIT) rt_waitable_closed(handles[i].host);
     handles[i].kind = H_NONE; handles[i].owns_fd = 0;
 }
 

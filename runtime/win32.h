@@ -80,6 +80,7 @@ void rt_handle_own_fd(u64 h);                 // CloseHandle also closes the fil
 void rt_handle_disown_fd(u64 h);              // the C runtime took the descriptor over (_open_osfhandle)
 u64 rt_pipe_open(const char *name);           // CreateFile of \\.\pipe\name; 0 if it is not a pipe name
 void rt_pipe_closed(int fd);
+void rt_waitable_closed(intptr_t p);
 u64 rt_handle_new(int kind, intptr_t host);
 int rt_handle_get(u64 h, int kind, intptr_t *host);
 void rt_handle_close(u64 h);

@@ -880,19 +880,10 @@ SHIM(GetThreadGroupAffinity) { memset((void *)A2, 0, 16); ST64(A2, all_mask()); 
 SHIM(SetThreadGroupAffinity) { if (A3) { memset((void *)A3, 0, 16); ST64(A3, all_mask()); } RET(1); }
 SHIM(TerminateThread) { WX_FAIL(TerminateThread, ERR_ACCESS, 0); }   // a pthread cannot be killed safely
 void gfx_main_service(void);   // ps5_gfx.m
-SHIM(SleepEx) { gfx_main_service(); u32 ms = (u32)A1; if (ms == 0) sched_yield(); else if (ms != 0xFFFFFFFF) usleep(ms * 1000u); else for (;;) pause(); RET(0); }
-SHIM(WaitForMultipleObjectsEx) { ShimFn f = shim_fn("WaitForMultipleObjects"); f(c); }   // same first four arguments
 SHIM(SignalObjectAndWait) {  // (signal, wait, ms, alertable)
     if (!call4(c, "SetEvent", A1, 0, 0, 0) && !call4(c, "ReleaseMutex", A1, 0, 0, 0)) call4(c, "ReleaseSemaphore", A1, 1, 0, 0);
     RET(call4(c, "WaitForSingleObject", A2, A3, 0, 0));
 }
-SHIM(OpenEventW) { WX_FAIL(OpenEventW, ERR_FILE_NOT_FOUND, 0); }   // named objects aren't shared: none exists to open
-SHIM(OpenEventA) { WX_FAIL(OpenEventA, ERR_FILE_NOT_FOUND, 0); }
-SHIM(OpenMutexW) { WX_FAIL(OpenMutexW, ERR_FILE_NOT_FOUND, 0); }
-SHIM(OpenMutexA) { WX_FAIL(OpenMutexA, ERR_FILE_NOT_FOUND, 0); }
-SHIM(OpenSemaphoreW) { WX_FAIL(OpenSemaphoreW, ERR_FILE_NOT_FOUND, 0); }
-SHIM(OpenSemaphoreA) { WX_FAIL(OpenSemaphoreA, ERR_FILE_NOT_FOUND, 0); }
-SHIM(QueueUserAPC) { WX_FAIL(QueueUserAPC, ERR_NOT_SUPPORTED, 0); }
 SHIM(FlushProcessWriteBuffers) { __atomic_thread_fence(__ATOMIC_SEQ_CST); RET(0); }
 
 // One-time initialisation. INIT_ONCE holds 0 (fresh), 1 (running) or context|2 (done).
@@ -1328,8 +1319,8 @@ const Shim shims_kernel32x[] = {
     E(ExpandEnvironmentStringsA) E(GetComputerNameW) E(GetComputerNameA) E(GetComputerNameExW) E(GetComputerNameExA)
     E(GetProcessId) E(GetThreadId) E(GetProcessIdOfThread) E(GetThreadTimes) E(GetPriorityClass) E(SetPriorityClass)
     E(SetThreadIdealProcessor) E(SetThreadIdealProcessorEx) E(GetThreadGroupAffinity) E(SetThreadGroupAffinity) E(TerminateThread)
-    E(SleepEx) E(WaitForMultipleObjectsEx) E(SignalObjectAndWait) E(OpenEventW) E(OpenEventA) E(OpenMutexW) E(OpenMutexA)
-    E(OpenSemaphoreW) E(OpenSemaphoreA) E(QueueUserAPC) E(FlushProcessWriteBuffers) E(InitOnceInitialize) E(InitOnceExecuteOnce)
+    E(SignalObjectAndWait)
+    E(FlushProcessWriteBuffers) E(InitOnceInitialize) E(InitOnceExecuteOnce)
     E(InitOnceBeginInitialize) E(InitOnceComplete) E(HeapCreate) E(HeapDestroy) E(HeapCompact) E(HeapValidate) E(HeapSetInformation)
     E(HeapQueryInformation) E(HeapLock) E(HeapUnlock) E(VirtualAllocEx) E(VirtualFreeEx) E(VirtualQueryEx) E(VirtualProtectEx)
     E(GetLogicalProcessorInformation) E(GetLogicalProcessorInformationEx) E(K32EnumProcessModules) E(K32EnumProcessModulesEx)

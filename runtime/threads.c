@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "win32.h"
 
@@ -16,7 +17,10 @@ typedef struct Waitable {
     int manual_reset;
     i64 count, max;        // event: 0/1 signaled; sem: count; thread: 1 when exited; mutex: recursion
     u32 exit_code;
-    pthread_t owner;
+    pthread_t owner;       // mutex: holder; thread: the thread itself once it runs
+    int suspend, running;  // thread: CREATE_SUSPENDED count, and whether `owner` is set
+    int refs;              // named objects: handles open on it
+    char *name;
 } Waitable;
 
 static pthread_mutex_t wlock = PTHREAD_MUTEX_INITIALIZER;
@@ -29,10 +33,90 @@ static pthread_cond_t wcond = PTHREAD_COND_INITIALIZER;
 
 static u64 new_waitable(int type, int manual, i64 count, i64 max) {
     Waitable *w = calloc(1, sizeof *w);
-    w->type = type; w->manual_reset = manual; w->count = count; w->max = max;
+    w->type = type; w->manual_reset = manual; w->count = count; w->max = max; w->refs = 1;
     return rt_handle_new(H_WAIT, (intptr_t)w);
 }
-static Waitable *get_w(u64 h) { intptr_t p; return rt_handle_get(h, H_WAIT, &p) ? (Waitable *)p : NULL; }
+static Waitable *get_w(u64 h) {
+    intptr_t p;
+    if (rt_handle_get(h, H_WAIT, &p)) return (Waitable *)p;
+    rt_set_last_error(6);   // ERROR_INVALID_HANDLE
+    return NULL;
+}
+static Waitable *get_typed(u64 h, int type) {
+    Waitable *w = get_w(h);
+    if (w && w->type != type) { rt_set_last_error(6); return NULL; }
+    return w;
+}
+
+// ---- named events, mutexes and semaphores (within this process) ----------------------------------------------
+#define MAX_NAMED 256
+static Waitable *named[MAX_NAMED];
+static const char *name_of(u64 p, int wide, char *buf, size_t n) {
+    if (!p) return NULL;
+    size_t i = 0;
+    for (; i + 1 < n; i++) { u32 ch = wide ? LD16(p + 2 * i) : LD8(p + i); if (!ch) break; buf[i] = (char)ch; }
+    buf[i] = 0;
+    return buf;
+}
+static Waitable *find_named(const char *name) {   // under wlock
+    for (int i = 0; i < MAX_NAMED; i++) if (named[i] && !strcmp(named[i]->name, name)) return named[i];
+    return NULL;
+}
+// A handle on the object called `name`, creating it if there is none; last error 183 says it already existed.
+static u64 create_object(int type, int manual, i64 count, i64 max, const char *name) {
+    rt_set_last_error(0);
+    if (!name) return new_waitable(type, manual, count, max);
+    pthread_mutex_lock(&wlock);
+    Waitable *w = find_named(name);
+    u64 h = 0;
+    if (w) {
+        if (w->type == type) { w->refs++; h = rt_handle_new(H_WAIT, (intptr_t)w); rt_set_last_error(183); }
+        else rt_set_last_error(6);
+    } else {
+        h = new_waitable(type, manual, count, max);
+        intptr_t p; if (rt_handle_get(h, H_WAIT, &p)) w = (Waitable *)p;
+        for (int i = 0; w && i < MAX_NAMED; i++) if (!named[i]) { w->name = strdup(name); named[i] = w; break; }
+    }
+    pthread_mutex_unlock(&wlock);
+    return h;
+}
+static u64 open_object(int type, const char *name) {
+    pthread_mutex_lock(&wlock);
+    Waitable *w = name ? find_named(name) : NULL;
+    u64 h = 0;
+    if (w && w->type == type) { w->refs++; h = rt_handle_new(H_WAIT, (intptr_t)w); }
+    else rt_set_last_error(2);
+    pthread_mutex_unlock(&wlock);
+    return h;
+}
+void rt_waitable_closed(intptr_t p) {   // CloseHandle: the last one on a named object frees its name
+    Waitable *w = (Waitable *)p;
+    pthread_mutex_lock(&wlock);
+    if (--w->refs == 0 && w->name)
+        for (int i = 0; i < MAX_NAMED; i++) if (named[i] == w) { named[i] = NULL; free(w->name); w->name = NULL; break; }
+    pthread_mutex_unlock(&wlock);
+}
+
+// ---- asynchronous procedure calls: run by the target thread during an alertable wait ---------------------------
+#define WAIT_IO_COMPLETION 0xC0
+typedef struct Apc { struct Apc *next; pthread_t target; u64 fn, data; } Apc;
+static Apc *apcs;
+static Apc **apc_for_me(void) {   // under wlock: the link to the oldest one for this thread
+    for (Apc **a = &apcs; *a; a = &(*a)->next) if (pthread_equal((*a)->target, pthread_self())) return a;
+    return NULL;
+}
+static void run_apcs(Ctx *c) {
+    for (;;) {
+        pthread_mutex_lock(&wlock);
+        Apc **link = apc_for_me(), *a = link ? *link : NULL;
+        if (a) *link = a->next;
+        pthread_mutex_unlock(&wlock);
+        if (!a) return;
+        u64 args[1] = { a->data };
+        rt_guest_call(c, a->fn, 1, args);
+        free(a);
+    }
+}
 
 static int signaled(Waitable *w) {
     if (w->type == W_MUTEX) return w->count == 0 || pthread_equal(w->owner, pthread_self());
@@ -44,7 +128,7 @@ static void consume(Waitable *w) {
     else if (w->type == W_MUTEX) { w->owner = pthread_self(); w->count++; }
 }
 
-static u32 wait_for(int n, Waitable **ws, int all, u32 ms) {
+static u32 wait_for(int n, Waitable **ws, int all, u32 ms, int alertable) {
     struct timespec dl;
     if (ms != INFINITE) {
         clock_gettime(CLOCK_REALTIME, &dl);
@@ -53,7 +137,8 @@ static u32 wait_for(int n, Waitable **ws, int all, u32 ms) {
     }
     pthread_mutex_lock(&wlock);
     for (;;) {
-        if (all) {
+        if (alertable && apc_for_me()) { pthread_mutex_unlock(&wlock); return WAIT_IO_COMPLETION; }
+        if (all && n) {
             int ok = 1;
             for (int i = 0; i < n; i++) ok &= signaled(ws[i]);
             if (ok) { for (int i = 0; i < n; i++) consume(ws[i]); pthread_mutex_unlock(&wlock); return WAIT_OBJECT_0; }
@@ -69,52 +154,116 @@ static u32 wait_for(int n, Waitable **ws, int all, u32 ms) {
     return WAIT_TIMEOUT;
 }
 
-SHIM(CreateEventA) { RET(new_waitable(W_EVENT, (int)(u32)A2, (u32)A3 ? 1 : 0, 1)); }   // (sa, manual, initial, name)
-SHIM(CreateEventW) { sh_CreateEventA(c); }
-SHIM(CreateEventExW) { u32 fl = (u32)A3; RET(new_waitable(W_EVENT, fl & 1, (fl & 2) ? 1 : 0, 1)); }
+// (sa, manualReset, initialState, name)
+static u64 create_event(Ctx *c, int wide) { char n[260]; return create_object(W_EVENT, (u32)A2 != 0, (u32)A3 ? 1 : 0, 1, name_of(A4, wide, n, sizeof n)); }
+SHIM(CreateEventA) { RET(create_event(c, 0)); }
+SHIM(CreateEventW) { RET(create_event(c, 1)); }
+SHIM(CreateEventExW) { char n[260]; u32 fl = (u32)A3; RET(create_object(W_EVENT, fl & 1, (fl & 2) ? 1 : 0, 1, name_of(A2, 1, n, sizeof n))); }   // (sa, name, flags, access)
+SHIM(CreateEventExA) { char n[260]; u32 fl = (u32)A3; RET(create_object(W_EVENT, fl & 1, (fl & 2) ? 1 : 0, 1, name_of(A2, 0, n, sizeof n))); }
+SHIM(OpenEventA) { char n[260]; RET(open_object(W_EVENT, name_of(A3, 0, n, sizeof n))); }   // (access, inherit, name)
+SHIM(OpenEventW) { char n[260]; RET(open_object(W_EVENT, name_of(A3, 1, n, sizeof n))); }
+SHIM(OpenMutexA) { char n[260]; RET(open_object(W_MUTEX, name_of(A3, 0, n, sizeof n))); }
+SHIM(OpenMutexW) { char n[260]; RET(open_object(W_MUTEX, name_of(A3, 1, n, sizeof n))); }
+SHIM(OpenSemaphoreA) { char n[260]; RET(open_object(W_SEM, name_of(A3, 0, n, sizeof n))); }
+SHIM(OpenSemaphoreW) { char n[260]; RET(open_object(W_SEM, name_of(A3, 1, n, sizeof n))); }
 int rt_signal_event(u64 h) {  // SetEvent from host code (audio mixer threads etc.)
     Waitable *w = get_w(h); if (!w) return 0;
     pthread_mutex_lock(&wlock); w->count = 1; pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock); return 1;
 }
-SHIM(SetEvent) { Waitable *w = get_w(A1); if (!w) RET(0); pthread_mutex_lock(&wlock); w->count = 1; pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock); RET(1); }
-SHIM(ResetEvent) { Waitable *w = get_w(A1); if (!w) RET(0); pthread_mutex_lock(&wlock); w->count = 0; pthread_mutex_unlock(&wlock); RET(1); }
-SHIM(CreateSemaphoreA) { RET(new_waitable(W_SEM, 0, (i32)A2, (i32)A3)); }             // (sa, initial, max, name)
-SHIM(CreateSemaphoreW) { sh_CreateSemaphoreA(c); }
-SHIM(CreateSemaphoreExW) { sh_CreateSemaphoreA(c); }
+static int set_event(u64 h, int value) {
+    Waitable *w = get_typed(h, W_EVENT); if (!w) return 0;
+    pthread_mutex_lock(&wlock); w->count = value; if (value) pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock);
+    return 1;
+}
+SHIM(SetEvent) { RET(set_event(A1, 1)); }
+SHIM(ResetEvent) { RET(set_event(A1, 0)); }
+static u64 create_semaphore(Ctx *c, int wide) { char n[260]; return create_object(W_SEM, 0, (i32)A2, (i32)A3, name_of(A4, wide, n, sizeof n)); }   // (sa, initial, max, name)
+SHIM(CreateSemaphoreA) { RET(create_semaphore(c, 0)); }
+SHIM(CreateSemaphoreW) { RET(create_semaphore(c, 1)); }
+SHIM(CreateSemaphoreExA) { RET(create_semaphore(c, 0)); }
+SHIM(CreateSemaphoreExW) { RET(create_semaphore(c, 1)); }
 SHIM(ReleaseSemaphore) {
-    Waitable *w = get_w(A1); if (!w) RET(0);
+    Waitable *w = get_typed(A1, W_SEM); if (!w) RET(0);
     pthread_mutex_lock(&wlock);
-    if (A3) ST32(A3, (u32)w->count);
-    int ok = w->count + (i32)A2 <= w->max;
-    if (ok) w->count += (i32)A2;
-    pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock);
+    i64 previous = w->count;
+    int ok = (i32)A2 > 0 && w->count + (i32)A2 <= w->max;
+    if (ok) { w->count += (i32)A2; if (A3) ST32(A3, (u32)previous); pthread_cond_broadcast(&wcond); }
+    else rt_set_last_error(298);   // ERROR_TOO_MANY_POSTS
+    pthread_mutex_unlock(&wlock);
     RET(ok);
 }
-SHIM(CreateMutexA) { u64 h = new_waitable(W_MUTEX, 0, 0, 0); if ((u32)A2) { Waitable *w = get_w(h); w->owner = pthread_self(); w->count = 1; } RET(h); }
-SHIM(CreateMutexW) { sh_CreateMutexA(c); }
+static u64 create_mutex(u64 name, int wide, int owned) {
+    char n[260];
+    u64 h = create_object(W_MUTEX, 0, 0, 0, name_of(name, wide, n, sizeof n));
+    intptr_t p;
+    if (owned && rt_handle_get(h, H_WAIT, &p)) {   // ownership is only given to whoever creates the mutex
+        Waitable *w = (Waitable *)p;
+        pthread_mutex_lock(&wlock); if (w->refs == 1) { w->owner = pthread_self(); w->count = 1; } pthread_mutex_unlock(&wlock);
+    }
+    return h;
+}
+SHIM(CreateMutexA) { RET(create_mutex(A3, 0, (u32)A2 != 0)); }                    // (sa, initialOwner, name)
+SHIM(CreateMutexW) { RET(create_mutex(A3, 1, (u32)A2 != 0)); }
+SHIM(CreateMutexExA) { RET(create_mutex(A2, 0, (u32)A3 & 1)); }                   // (sa, name, flags, access)
+SHIM(CreateMutexExW) { RET(create_mutex(A2, 1, (u32)A3 & 1)); }
 SHIM(ReleaseMutex) {
-    Waitable *w = get_w(A1); if (!w) RET(0);
-    pthread_mutex_lock(&wlock); if (w->count > 0) w->count--; pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock);
-    RET(1);
+    Waitable *w = get_typed(A1, W_MUTEX); if (!w) RET(0);
+    pthread_mutex_lock(&wlock);
+    int ok = w->count > 0 && pthread_equal(w->owner, pthread_self());
+    if (ok) { w->count--; pthread_cond_broadcast(&wcond); } else rt_set_last_error(288);   // ERROR_NOT_OWNER
+    pthread_mutex_unlock(&wlock);
+    RET(ok);
 }
 void gfx_main_service(void);   // ps5_gfx.m: main-thread window work queued by other threads
-SHIM(WaitForSingleObject) {
+static u32 wait_one(Ctx *c, u64 h, u32 ms, int alertable) {
     gfx_main_service();
-    if (A1 == (u64)-1 || A1 == (u64)-2) RET(WAIT_TIMEOUT);  // pseudo handles never signal
-    Waitable *w = get_w(A1); if (!w) RET(WAIT_FAILED);
-    RET(wait_for(1, &w, 0, (u32)A2));
+    if (h == (u64)-1 || h == (u64)-2) return WAIT_TIMEOUT;  // pseudo handles never signal
+    Waitable *w = get_w(h); if (!w) return WAIT_FAILED;
+    u32 r = wait_for(1, &w, 0, ms, alertable);
+    if (r == WAIT_IO_COMPLETION) run_apcs(c);
+    return r;
 }
-SHIM(WaitForSingleObjectEx) { sh_WaitForSingleObject(c); }
+static u32 wait_many(Ctx *c, u32 n, u64 handles, int all, u32 ms, int alertable) {
+    Waitable *ws[64];
+    if (!n || n > 64) { rt_set_last_error(87); return WAIT_FAILED; }
+    for (u32 i = 0; i < n; i++) if (!(ws[i] = get_w(LD64(handles + 8 * i)))) return WAIT_FAILED;
+    u32 r = wait_for((int)n, ws, all, ms, alertable);
+    if (r == WAIT_IO_COMPLETION) run_apcs(c);
+    return r;
+}
+SHIM(WaitForSingleObject) { RET(wait_one(c, A1, (u32)A2, 0)); }
+SHIM(WaitForSingleObjectEx) { RET(wait_one(c, A1, (u32)A2, (u32)A3 != 0)); }
 u32 rt_wait_handles(u32 n, u64 handles, int all, u32 ms) {   // for MsgWaitForMultipleObjects
     Waitable *ws[64]; if (n > 64) return WAIT_FAILED;
     for (u32 i = 0; i < n; i++) if (!(ws[i] = get_w(LD64(handles + 8 * i)))) return WAIT_FAILED;
-    return wait_for((int)n, ws, all, ms);
+    return wait_for((int)n, ws, all, ms, 0);
 }
-SHIM(WaitForMultipleObjects) {  // (n, handles*, all, ms)
-    u32 n = (u32)A1; Waitable *ws[64];
-    if (n > 64) RET(WAIT_FAILED);
-    for (u32 i = 0; i < n; i++) if (!(ws[i] = get_w(LD64(A2 + 8 * i)))) RET(WAIT_FAILED);
-    RET(wait_for((int)n, ws, (int)(u32)A3, (u32)A4));
+SHIM(WaitForMultipleObjects) { RET(wait_many(c, (u32)A1, A2, (u32)A3 != 0, (u32)A4, 0)); }                    // (n, handles*, all, ms)
+SHIM(WaitForMultipleObjectsEx) { RET(wait_many(c, (u32)A1, A2, (u32)A3 != 0, (u32)A4, (u32)AN(5) != 0)); }   // (..., alertable)
+SHIM(SleepEx) {  // (ms, alertable)
+    gfx_main_service();
+    u32 ms = (u32)A1;
+    if ((u32)A2 && wait_for(0, NULL, 0, ms, 1) == WAIT_IO_COMPLETION) { run_apcs(c); RET(WAIT_IO_COMPLETION); }
+    if (!(u32)A2) { if (ms == INFINITE) for (;;) pause(); if (ms) usleep(ms * 1000u); else sched_yield(); }
+    RET(0);
+}
+SHIM(QueueUserAPC) {  // (fn, thread, data)
+    pthread_t target;
+    if (A2 == (u64)-2) target = pthread_self();
+    else {
+        Waitable *w = get_typed(A2, W_THREAD); if (!w) RET(0);
+        pthread_mutex_lock(&wlock);
+        while (!w->running && !w->count) pthread_cond_wait(&wcond, &wlock);   // not started yet (or suspended)
+        int done = (int)w->count; target = w->owner;
+        pthread_mutex_unlock(&wlock);
+        if (done) { rt_set_last_error(31); RET(0); }
+    }
+    Apc *a = calloc(1, sizeof *a); a->target = target; a->fn = A1; a->data = A3;
+    pthread_mutex_lock(&wlock);
+    Apc **end = &apcs; while (*end) end = &(*end)->next;
+    *end = a;
+    pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock);
+    RET(1);
 }
 
 // ---- threads ------------------------------------------------------------------
@@ -152,25 +301,30 @@ static void *thread_main(void *arg) {
     ST64((u64)teb + 0x60, rt_peb); ST32((u64)teb + 0x48, ts->tid);
     c->gs_base = (u64)teb; c->mxcsr = 0x1f80; c->r[RSP] = top - 0x100;
     extern void rt_setup_thread_tls(u64 teb); rt_setup_thread_tls((u64)teb);
+    pthread_mutex_lock(&wlock);
+    ts->w->owner = pthread_self(); ts->w->running = 1; pthread_cond_broadcast(&wcond);
+    while (ts->w->suspend > 0) pthread_cond_wait(&wcond, &wlock);
+    pthread_mutex_unlock(&wlock);
     u64 args[1] = { ts->param };
     u32 code = (u32)rt_guest_call(c, ts->start, 1, args);
     pthread_mutex_lock(&wlock); ts->w->count = 1; ts->w->exit_code = code; pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock);
     return NULL;
 }
 
-static u64 spawn(u64 start, u64 param, u64 tid_out) {
+static u64 spawn(u64 start, u64 param, u32 flags, u64 tid_out) {
     ThreadStart *ts = calloc(1, sizeof *ts);
     ts->start = start; ts->param = param; ts->ctx = calloc(1, sizeof(Ctx));
     pthread_mutex_lock(&wlock); ts->tid = next_tid++; pthread_mutex_unlock(&wlock);
     u64 h = new_waitable(W_THREAD, 1, 0, 1);
     ts->w = get_w(h);
+    ts->w->suspend = (flags & 4) != 0;   // CREATE_SUSPENDED
     if (tid_out) ST32(tid_out, ts->tid);
     pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 8u << 20);  // host stack: deep recompiled frames
     pthread_t t; pthread_create(&t, &at, thread_main, ts); pthread_detach(t);
     return h;
 }
-SHIM(CreateThread) { RET(spawn(A3, A4, AN(6))); }            // (sa, stack, start, param, flags, *tid)
-SHIM(_beginthreadex) { RET(spawn(A3, A4, AN(6))); }          // (sa, stack, start, arg, flags, *tid)
+SHIM(CreateThread) { RET(spawn(A3, A4, (u32)AN(5), AN(6))); }            // (sa, stack, start, param, flags, *tid)
+SHIM(_beginthreadex) { RET(spawn(A3, A4, (u32)AN(5), AN(6))); }          // (sa, stack, start, arg, flags, *tid)
 void rt_exit_thread(u32 code) {
     if (cur_thread) { pthread_mutex_lock(&wlock); cur_thread->w->count = 1; cur_thread->w->exit_code = code; pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock); }
     pthread_exit(NULL);
@@ -181,8 +335,23 @@ SHIM(ExitThread) {
 }
 SHIM(_endthreadex) { sh_ExitThread(c); }
 SHIM(GetExitCodeThread) { Waitable *w = get_w(A1); if (!w) RET(0); ST32(A2, w->count ? w->exit_code : 259 /* STILL_ACTIVE */); RET(1); }
-SHIM(ResumeThread) { RET(0); }
-SHIM(SuspendThread) { RET((u32)-1); }
+// Only a thread that has not started running can be held: a pthread cannot be stopped from outside.
+SHIM(ResumeThread) {
+    Waitable *w = get_typed(A1, W_THREAD); if (!w) RET((u32)-1);
+    pthread_mutex_lock(&wlock);
+    int previous = w->suspend;
+    if (previous > 0) { w->suspend--; pthread_cond_broadcast(&wcond); }
+    pthread_mutex_unlock(&wlock);
+    RET(previous);
+}
+SHIM(SuspendThread) {
+    Waitable *w = get_typed(A1, W_THREAD); if (!w) RET((u32)-1);
+    pthread_mutex_lock(&wlock);
+    int previous = w->suspend;
+    if (previous > 0) w->suspend++;
+    pthread_mutex_unlock(&wlock);
+    RET(previous > 0 ? previous : -1);
+}
 SHIM(GetThreadPriority) { RET(0); }
 SHIM(SetThreadPriority) { RET(1); }
 SHIM(GetThreadContext) { RET(0); }
@@ -326,9 +495,10 @@ SHIM(GetThreadDescription) { u16 *w = calloc(1, 2); ST64(A2, (u64)w); RET(0); }
 const Shim shims_threads[] = {
 #define E(n) { NULL, #n, sh_##n }
     E(CreateEventA), E(CreateEventW), E(CreateEventExW), E(SetEvent), E(ResetEvent),
-    E(CreateSemaphoreA), E(CreateSemaphoreW), E(CreateSemaphoreExW), E(ReleaseSemaphore),
-    E(CreateMutexA), E(CreateMutexW), E(ReleaseMutex),
-    E(WaitForSingleObject), E(WaitForSingleObjectEx), E(WaitForMultipleObjects),
+    E(CreateEventExA), E(OpenEventA), E(OpenEventW), E(OpenMutexA), E(OpenMutexW), E(OpenSemaphoreA), E(OpenSemaphoreW),
+    E(CreateSemaphoreA), E(CreateSemaphoreW), E(CreateSemaphoreExA), E(CreateSemaphoreExW), E(ReleaseSemaphore),
+    E(CreateMutexA), E(CreateMutexW), E(CreateMutexExA), E(CreateMutexExW), E(ReleaseMutex),
+    E(WaitForSingleObject), E(WaitForSingleObjectEx), E(WaitForMultipleObjects), E(WaitForMultipleObjectsEx), E(SleepEx), E(QueueUserAPC),
     E(CreateThread), E(_beginthreadex), E(ExitThread), E(_endthreadex), E(GetExitCodeThread),
     E(ResumeThread), E(SuspendThread), E(GetThreadPriority), E(SetThreadPriority), E(GetThreadContext),
     E(SetThreadContext), E(SwitchToThread), E(DuplicateHandle), E(GetProcessAffinityMask),
