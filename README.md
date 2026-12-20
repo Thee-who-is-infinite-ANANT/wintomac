@@ -11,6 +11,19 @@ The `.exe` is recompiled ahead of time to arm64. No Rosetta, no virtual machine,
 > titles have not been tried, and anything with DRM or anti-cheat never will. If you want to play today, CrossOver
 > runs far more. If you want to help build an ahead-of-time alternative, read on.
 
+## Open-source games running
+
+| [SuperTuxKart](https://supertuxkart.net): a race (OpenGL) | [SuperTux](https://www.supertux.org): a level (OpenGL) |
+|---|---|
+| ![SuperTuxKart race on the lighthouse track](docs/media/supertuxkart_race.png) | ![SuperTux level](docs/media/supertux_level.png) |
+| **SuperTux: the world map** | **[Warzone 2100](https://wz2100.net): main menu (Direct3D 11)** |
+| ![SuperTux world map](docs/media/supertux_map.png) | ![Warzone 2100 main menu](docs/media/warzone_menu.png) |
+
+*The Windows releases of these games, converted by wintomac and captured during development. They have not all been
+re-run on the latest code. Artwork belongs to each game's authors.*
+
+## The app and Direct3D 12
+
 | A console-style game library | Direct3D 12: a lit model in Wicked Engine | Direct3D 12: its hologram effect |
 |---|---|---|
 | ![The Wintomac app](docs/media/app_home.png) | ![Teapot drawn by the converted Windows build of Wicked Engine](docs/media/wicked_teapot.png) | ![Hologram bunny](docs/media/wicked_hologram.png) |
