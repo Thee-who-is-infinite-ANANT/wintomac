@@ -69,7 +69,6 @@ u64 rt_thunk_for(const char *dll, const char *name);  // 0 if no shim
 
 // Recompiled modules (the exe and any DLLs recompiled with it).
 u64 rt_module_handle(const char *name);                 // NULL name = the program; 0 if not one of ours
-int rt_module_is_recompiled(const char *name);
 u64 rt_module_load(const char *name);                   // LoadLibrary: runs DllMain on first load; 0 if not ours
 u64 rt_module_export(u64 base, const char *name, u16 ordinal);
 const char *rt_module_path(u64 base);

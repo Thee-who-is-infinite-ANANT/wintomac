@@ -86,7 +86,7 @@ No agent? [Open an issue](.github/ISSUE_TEMPLATE/program-report.md) with what yo
 *The Unreal Engine 4 demo, recompiled and running on Apple Silicon (DirectX 11), flown by a script. Click for the
 [27-second clip](docs/media/airsim_flight.mp4).*
 
-The test suite (104 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
+The test suite (105 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
 
 ## The app
 
@@ -165,8 +165,7 @@ Windows game.exe + DLLs ─► recomp (analysis + lifter) ─► C ─► clang 
   * D3D12, alternative: Mullion (a DXMT fork, Direct3D straight to Metal: shader model 6.6 including 64-bit
     atomics, geometry shaders): `make mullion`, convert its `x86_64-windows/{d3d12,d3d12core,dxgi,winemetal}.dll`
     with the game, and set `WINTOMAC_DXMT=build/mullion` when running. Tested with our test programs, Wicked Engine's
-    editor and the Unreal demo above. wintomac works round a Mullion 0.5.1 bug that loses some render-target clears
-    (`runtime/mullion.c`).
+    editor and the Unreal demo above.
   * OpenGL: up to 4.1 via Apple's GL.
 * **Builds scale:**
   * Parallel lifting (byte-identical to serial).

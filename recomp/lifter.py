@@ -1140,7 +1140,7 @@ class FuncLifter(VectorMixin):
     def i_FSQRT(self, ins): self.emit("ST_(c, 0) = __builtin_sqrt(ST_(c, 0));")
     def i_FRNDINT(self, ins): self.emit("ST_(c, 0) = __builtin_rint(ST_(c, 0));")
     def i_FXCH(self, ins):
-        i = self._sti(ins, 0) if ins.op_count else "ST_(c, 1)"
+        i = self._sti(ins, ins.op_count - 1) if ins.op_count else "ST_(c, 1)"    # decoded as (st0, st(i))
         self.emit(f"{{ double t_ = ST_(c, 0); ST_(c, 0) = {i}; {i} = t_; }}")
     def i_FFREE(self, ins): pass
     def i_FINCSTP(self, ins): self.emit("c->ftop = (c->ftop + 1) & 7;")
