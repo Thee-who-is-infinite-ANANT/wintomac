@@ -381,10 +381,10 @@ build/%.native: tests/src/%.cpp
 check: $(foreach t,$(TESTS),build/$(t).bin)
 	@pass=0; fail=0; for t in $(TESTS); do \
 	  case $$t in dx12mtl_*) be=metal;; *) be=;; esac; \
-	  case $$t in dx12mu_*) md=$(CURDIR)/build/mullion;; *) md=;; esac; \
+	  case $$t in dx12mu_*) md=$(CURDIR)/build/mullion;; *) md=$(CURDIR)/build/dxmt;; esac; \
 	  run=$$t.exe; case $$t in layout_*) mkdir -p build/layout/bin; cp build/$$t.exe build/layout/bin/; \
 	    echo from-the-parent > build/layout/data.txt; run=layout/bin/$$t.exe;; esac; \
-	  (cd build && DXVK_LOG_LEVEL=none DXMT_LOG_LEVEL=none DXMT_LOG_PATH=none MULLION_LOG_LEVEL=none MULLION_LOG_PATH=none WINTOMAC_D3D12_BACKEND=$$be $${md:+WINTOMAC_DXMT=$$md} WINTOMAC_STEAM_API=$(CURDIR)/build/libmock_steam_api.dylib ./$$t.bin $$run > $$t.out 2>&1; echo "[exit=$$?]" >> $$t.out); \
+	  (cd build && DXVK_LOG_LEVEL=none DXMT_LOG_LEVEL=none DXMT_LOG_PATH=none MULLION_LOG_LEVEL=none MULLION_LOG_PATH=none WINTOMAC_D3D12_BACKEND=$$be WINTOMAC_DXMT=$$md WINTOMAC_STEAM_API=$(CURDIR)/build/libmock_steam_api.dylib ./$$t.bin $$run > $$t.out 2>&1; echo "[exit=$$?]" >> $$t.out); \
 	  if [ -f tests/expected/$$t.out ]; then exp=tests/expected/$$t.out; \
 	  else $(MAKE) -s build/$$t.native && (./build/$$t.native; echo "[exit=$$?]") > build/$$t.expected 2>&1; exp=build/$$t.expected; fi; \
 	  if diff -u $$exp build/$$t.out > build/$$t.diff; then echo "PASS $$t"; pass=$$((pass+1)); else echo "FAIL $$t"; cat build/$$t.diff; fail=$$((fail+1)); fi; \
