@@ -268,10 +268,6 @@ SHIM(TlsAlloc) { for (int i = 0; i < 64; i++) if (!(tls_used >> i & 1)) { tls_us
 SHIM(TlsFree) { u32 i = (u32)A1; if (i < 64) tls_used &= ~(1ull << i); RET(1); }
 SHIM(TlsGetValue) { u32 i = (u32)A1; last_error = 0; RET(i < 64 ? LD64(c->gs_base + 0x1480 + 8 * i) : 0); }
 SHIM(TlsSetValue) { u32 i = (u32)A1; if (i >= 64) RET(0); ST64(c->gs_base + 0x1480 + 8 * i, A2); RET(1); }
-SHIM(FlsAlloc) { sh_TlsAlloc(c); }
-SHIM(FlsGetValue) { sh_TlsGetValue(c); }
-SHIM(FlsSetValue) { sh_TlsSetValue(c); }
-SHIM(FlsFree) { sh_TlsFree(c); }
 
 // Memory: everything the guest sees is RW in our address space; report it that way.
 // VirtualQuery / placeholder memory (VirtualAlloc2, MapViewOfFile3) live in ps5_vmem.c: exact region extents,
@@ -280,10 +276,12 @@ void rt_vmem_query(u64 addr, u64 mbi, u64 imgbase, u64 imgsize, u64 resbase);
 int rt_vmem_free(u64 addr, u64 size, u32 type, u64 *ret);
 int rt_vmem_commit(u64 addr, u64 size, u32 type, u32 prot, u64 *ret);
 int rt_vmem_protect(u64 addr, u64 size, u32 prot, u64 old_out);
+int rt_is_file_view(u64 a);   // kernel32x.c
 SHIM(VirtualQuery) {  // (addr, MEMORY_BASIC_INFORMATION*, len)
     if ((u32)A3 < 48) { last_error = 24; RET(0); }   // ERROR_BAD_LENGTH
     u64 isz = 0, ib = rt_module_base_for(A1 & ~0xFFFull, &isz);
     rt_vmem_query(A1, A2, ib, isz, 0);
+    if (rt_is_file_view(A1)) ST32(A2 + 40, 0x40000);   // MEM_MAPPED
     RET(48);
 }
 // PAGE_EXECUTE* ranges are recorded so the interpreter (runtime/interp.c) runs code generated there.
@@ -467,7 +465,7 @@ const Shim shims_kernel32[] = {
     E(HeapReAlloc), E(IsDebuggerPresent), E(IsProcessorFeaturePresent),
     E(InitializeCriticalSection), E(InitializeCriticalSectionAndSpinCount), E(InitializeCriticalSectionEx),
     E(EnterCriticalSection), E(TryEnterCriticalSection), E(LeaveCriticalSection), E(DeleteCriticalSection),
-    E(TlsAlloc), E(TlsFree), E(TlsGetValue), E(TlsSetValue), E(FlsAlloc), E(FlsGetValue), E(FlsSetValue), E(FlsFree),
+    E(TlsAlloc), E(TlsFree), E(TlsGetValue), E(TlsSetValue),
     E(VirtualQuery), E(VirtualProtect), E(VirtualAlloc), E(VirtualFree),
     E(GetModuleHandleExW), E(GetModuleHandleExA), E(DisableThreadLibraryCalls), E(LoadLibraryA), E(LoadLibraryW), E(LoadLibraryExA), E(LoadLibraryExW), E(FreeLibrary),
     E(GetProcAddress), E(GetModuleFileNameA), E(GetModuleFileNameW), E(OutputDebugStringA), E(OutputDebugStringW),

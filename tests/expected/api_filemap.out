@@ -1,0 +1,9 @@
+mapping 1 size 131072
+view 1 [hello mapping]
+aliased 1
+query 1 1
+flush 1 unmap 1 1
+on disk [second window]
+shared 1 0
+seen through other handle [shared text]
+[exit=0]

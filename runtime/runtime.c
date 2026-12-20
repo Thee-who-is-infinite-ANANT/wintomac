@@ -289,14 +289,14 @@ static ShimFn missing_handler(const char *dll) {
     return mode && !strcmp(mode, "soft") ? soft_zero : missing_import;
 }
 
-extern const Shim shims_extra[], shims_pipes[];
+extern const Shim shims_extra[], shims_pipes[], shims_fibers[], shims_engine[];
 extern const Shim shims_extra2[];
 extern const Shim shims_opengl[], shims_gl_gen[];
 extern const Shim shims_interp[];
 extern const Shim shims_ps5[], shims_ps5_vmem[];   // ps5_shims.c: imports of AnyPS5's Windows libraries (docs/ps5.md)
 const char *rt_extra_ordinal(const char *dll, u16 ord);
 static const Shim *const shim_tables[] = { shims_seh, shims_cxx_eh, shims_kernel32, shims_files, shims_msvcrt, shims_threads, shims_user32,
-                                           shims_misc, shims_d3dcompiler, shims_d3dreflect, shims_com, shims_xaudio2, shims_xinput, shims_dsound, shims_wasapi, shims_winsock, shims_extra, shims_extra2, shims_vulkan, shims_vulkan_gen, shims_opengl, shims_gl_gen, shims_d3d12, shims_d3d12_gen, shims_d3d12_ext, shims_d3d12_pso, shims_dxgi12, shims_interp, shims_advapi32, shims_kernel32x, shims_pipes, shims_crt2, shims_win32x, shims_steam, shims_ps5, shims_ps5_vmem, NULL };
+                                           shims_misc, shims_d3dcompiler, shims_d3dreflect, shims_com, shims_xaudio2, shims_xinput, shims_dsound, shims_wasapi, shims_winsock, shims_extra, shims_extra2, shims_vulkan, shims_vulkan_gen, shims_opengl, shims_gl_gen, shims_d3d12, shims_d3d12_gen, shims_d3d12_ext, shims_d3d12_pso, shims_dxgi12, shims_interp, shims_advapi32, shims_kernel32x, shims_pipes, shims_fibers, shims_engine, shims_crt2, shims_win32x, shims_steam, shims_ps5, shims_ps5_vmem, NULL };
 
 static ShimFn find_shim(const char *dll, const char *name) {
     for (int t = 0; shim_tables[t]; t++)

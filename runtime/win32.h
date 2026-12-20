@@ -81,6 +81,9 @@ void rt_handle_disown_fd(u64 h);              // the C runtime took the descript
 u64 rt_pipe_open(const char *name);           // CreateFile of \\.\pipe\name; 0 if it is not a pipe name
 void rt_pipe_closed(int fd);
 void rt_waitable_closed(intptr_t p);
+void rt_exit_thread(u32 code);
+u32 rt_wait_handles(u32 n, u64 handles, int all, u32 ms);
+void rt_queue_apc(u64 fn, int nargs, u64 a1, u64 a2, u64 a3);   // for the calling thread's next alertable wait
 u64 rt_handle_new(int kind, intptr_t host);
 int rt_handle_get(u64 h, int kind, intptr_t *host);
 void rt_handle_close(u64 h);

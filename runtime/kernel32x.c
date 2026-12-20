@@ -538,6 +538,13 @@ static u64 map_view(u64 h, u32 access, u64 off, u64 len, u64 want) {
     pthread_mutex_unlock(&map_lock);
     return r;
 }
+int rt_is_file_view(u64 a) {      // for VirtualQuery: a mapped view is MEM_MAPPED, not private memory
+    int r = 0;
+    pthread_mutex_lock(&map_lock);
+    for (int i = 0; i < 1024 && !r; i++) r = views[i].addr && a >= (views[i].addr & ~0xFFFull) && a < views[i].addr + views[i].len;
+    pthread_mutex_unlock(&map_lock);
+    return r;
+}
 SHIM(MapViewOfFile) { RET(map_view(A1, (u32)A2, (u64)(u32)A3 << 32 | (u32)A4, AN(5), 0)); }   // (h, access, offHi, offLo, size)
 SHIM(MapViewOfFileEx) { RET(map_view(A1, (u32)A2, (u64)(u32)A3 << 32 | (u32)A4, AN(5), AN(6))); }
 SHIM(UnmapViewOfFile) {

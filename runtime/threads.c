@@ -99,11 +99,22 @@ void rt_waitable_closed(intptr_t p) {   // CloseHandle: the last one on a named 
 
 // ---- asynchronous procedure calls: run by the target thread during an alertable wait ---------------------------
 #define WAIT_IO_COMPLETION 0xC0
-typedef struct Apc { struct Apc *next; pthread_t target; u64 fn, data; } Apc;
+typedef struct Apc { struct Apc *next; pthread_t target; u64 fn, args[3]; int nargs; } Apc;
 static Apc *apcs;
 static Apc **apc_for_me(void) {   // under wlock: the link to the oldest one for this thread
     for (Apc **a = &apcs; *a; a = &(*a)->next) if (pthread_equal((*a)->target, pthread_self())) return a;
     return NULL;
+}
+static void post_apc(Apc *a) {
+    pthread_mutex_lock(&wlock);
+    Apc **end = &apcs; while (*end) end = &(*end)->next;
+    *end = a;
+    pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock);
+}
+void rt_queue_apc(u64 fn, int nargs, u64 a1, u64 a2, u64 a3) {
+    Apc *a = calloc(1, sizeof *a);
+    a->target = pthread_self(); a->fn = fn; a->nargs = nargs; a->args[0] = a1; a->args[1] = a2; a->args[2] = a3;
+    post_apc(a);
 }
 static void run_apcs(Ctx *c) {
     for (;;) {
@@ -112,8 +123,7 @@ static void run_apcs(Ctx *c) {
         if (a) *link = a->next;
         pthread_mutex_unlock(&wlock);
         if (!a) return;
-        u64 args[1] = { a->data };
-        rt_guest_call(c, a->fn, 1, args);
+        rt_guest_call(c, a->fn, a->nargs, a->args);
         free(a);
     }
 }
@@ -258,11 +268,8 @@ SHIM(QueueUserAPC) {  // (fn, thread, data)
         pthread_mutex_unlock(&wlock);
         if (done) { rt_set_last_error(31); RET(0); }
     }
-    Apc *a = calloc(1, sizeof *a); a->target = target; a->fn = A1; a->data = A3;
-    pthread_mutex_lock(&wlock);
-    Apc **end = &apcs; while (*end) end = &(*end)->next;
-    *end = a;
-    pthread_cond_broadcast(&wcond); pthread_mutex_unlock(&wlock);
+    Apc *a = calloc(1, sizeof *a); a->target = target; a->fn = A1; a->args[0] = A3; a->nargs = 1;
+    post_apc(a);
     RET(1);
 }
 
