@@ -39,7 +39,19 @@ GRAPHICS = ("auto", "dxvk", "dxmt", "mullion", "vkd3d", "none")
 # Windows' own libraries (the runtime provides these) and graphics libraries (chosen by --graphics): never taken from
 # the game's folder.
 SKIP_DLL = re.compile(r"^(d3d[0-9a-z_]*|dxgi|dxil|dxcompiler|winemetal|api-ms-.*|ext-ms-.*|ucrtbase|msvcrt|vcruntime.*"
-                      r"|kernel32|user32|gdi32|ntdll|advapi32)\.dll$", re.I)
+                      r"|kernel32|user32|gdi32|ntdll|advapi32|dbghelp|xaudio2.*)\.dll$", re.I)
+# Optional vendor add-ons that engines ship and run without.
+VENDOR_DLL = re.compile(r"^(gfsdk_.*|gfnruntimesdk|winpixeventruntime|openimagedenoise|openxr_loader)\.dll$", re.I)
+
+
+def library_dirs(exe):
+    """Folders with the program's own libraries: its own and, for an Unreal game, the engine's third-party ones."""
+    folder = os.path.dirname(exe)
+    dirs = [folder]
+    if folder.replace("\\", "/").lower().endswith("/binaries/win64"):
+        engine = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(folder))), "Engine/Binaries/ThirdParty")
+        dirs += sorted(base for base, _, files in os.walk(engine) if any(f.lower().endswith(".dll") for f in files))
+    return dirs
 
 
 class Problem(Exception):
@@ -87,11 +99,12 @@ def inspect(exe):
                        "This program is not built for x86-64."
     if r["problem"]:
         return r
-    folder = os.path.dirname(exe)
-    for f in sorted(os.listdir(folder)):
-        p = os.path.join(folder, f)
-        if f.lower().endswith(".dll") and not SKIP_DLL.match(f) and (pe_info(p) or (0,))[0] == 0x8664:
-            r["dlls"].append(p)
+    for folder in library_dirs(exe):
+        for f in sorted(os.listdir(folder)):
+            p = os.path.join(folder, f)
+            if f.lower().endswith(".dll") and not SKIP_DLL.match(f) and not VENDOR_DLL.match(f) \
+                    and (pe_info(p) or (0,))[0] == 0x8664:
+                r["dlls"].append(p)
     apis = set()
     for p in [exe] + r["dlls"]:
         apis |= mentions(p, ("d3d9", "d3d10", "d3d11", "d3d12", "dxgi", "vulkan-1", "opengl32"))
