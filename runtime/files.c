@@ -103,6 +103,8 @@ static u32 errno_to_win(int e) {
 }
 
 static u64 create_file(const char *wpath, u32 access_, u32 disp) {
+    u64 pipe = rt_pipe_open(wpath);
+    if (pipe) return pipe;
     char path[2048]; rt_host_path(wpath, path, sizeof path);
     int fl = (access_ & GENERIC_WRITE) ? ((access_ & GENERIC_READ) ? O_RDWR : O_WRONLY) : O_RDONLY;
     if (access_ & 0x10000000u) fl = O_RDWR;  // GENERIC_ALL
@@ -116,13 +118,15 @@ static u64 create_file(const char *wpath, u32 access_, u32 disp) {
     struct stat st;
     if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {  // directory handles (FILE_FLAG_BACKUP_SEMANTICS)
         int fd = open(path, O_RDONLY);
-        if (fd >= 0) return rt_handle_new(H_FILE, fd);
+        if (fd >= 0) { u64 h = rt_handle_new(H_FILE, fd); rt_handle_own_fd(h); return h; }
     }
     int fd = open(path, fl | O_CLOEXEC, 0644);
     if (rt_trace_enabled()) rt_log("CreateFile(%s -> %s) = %d", wpath, path, fd);
     if (fd < 0) { rt_set_last_error(errno_to_win(errno)); return (u64)-1; }
-    rt_set_last_error((disp == CREATE_ALWAYS || disp == OPEN_ALWAYS) && (fl & O_CREAT) ? 0 : 0);
-    return rt_handle_new(H_FILE, fd);
+    rt_set_last_error(0);
+    u64 h = rt_handle_new(H_FILE, fd);
+    rt_handle_own_fd(h);
+    return h;
 }
 SHIM(CreateFileA) { RET(create_file((const char *)A1, (u32)A2, (u32)AN(5))); }
 SHIM(CreateFileW) { char p[2048]; wide_to_utf8(A1, p, sizeof p); RET(create_file(p, (u32)A2, (u32)AN(5))); }

@@ -377,13 +377,6 @@ SHIM(PeekNamedPipe) {  // (h, buf, size, *read, *avail, *leftThisMsg): bytes ava
     if (A4) ST32(A4, 0); if (AN(5)) ST32(AN(5), (u32)n); if (AN(6)) ST32(AN(6), 0);
     RET(1);
 }
-SHIM(CreateNamedPipeW) { WX_FAIL(CreateNamedPipeW, 120, (u64)-1); }   // ERROR_CALL_NOT_IMPLEMENTED
-SHIM(CreateNamedPipeA) { WX_FAIL(CreateNamedPipeA, 120, (u64)-1); }
-SHIM(TransactNamedPipe) { WX_FAIL(TransactNamedPipe, 120, 0); }
-SHIM(ConnectNamedPipe) { WX_FAIL(ConnectNamedPipe, 120, 0); }
-SHIM(DisconnectNamedPipe) { WX_FAIL(DisconnectNamedPipe, 120, 0); }
-SHIM(WaitNamedPipeW) { WX_FAIL(WaitNamedPipeW, ERR_FILE_NOT_FOUND, 0); }
-SHIM(WaitNamedPipeA) { WX_FAIL(WaitNamedPipeA, ERR_FILE_NOT_FOUND, 0); }
 
 static int fd_path(int fd, char *out) { return fcntl(fd, F_GETPATH, out) == 0; }
 SHIM(GetFileInformationByHandleEx) {  // (h, class, buf, size)
@@ -1299,8 +1292,8 @@ const Shim shims_kernel32x[] = {
     E(GetVolumePathNamesForVolumeNameW) E(SetFileAttributesW) E(SetFileAttributesA) E(GetFileAttributesExA) E(MoveFileExA) E(MoveFileW)
     E(MoveFileA) E(MoveFileWithProgressW) E(ReplaceFileW) E(ReplaceFileA) E(CopyFileExA) E(CreateDirectoryExW) E(CreateDirectoryExA)
     E(CreateSymbolicLinkW) E(CreateHardLinkW) E(AreFileApisANSI) E(SetFileApisToANSI) E(SetFileApisToOEM) E(CompareFileTime)
-    E(SetFileTime) E(LockFile) E(UnlockFile) E(LockFileEx) E(UnlockFileEx) E(PeekNamedPipe) E(CreateNamedPipeW) E(CreateNamedPipeA) E(TransactNamedPipe)
-    E(ConnectNamedPipe) E(DisconnectNamedPipe) E(WaitNamedPipeW) E(WaitNamedPipeA) E(GetFileInformationByHandleEx)
+    E(SetFileTime) E(LockFile) E(UnlockFile) E(LockFileEx) E(UnlockFileEx) E(PeekNamedPipe)
+    E(GetFileInformationByHandleEx)
     E(SetFileInformationByHandle) E(GetFinalPathNameByHandleW) E(GetFinalPathNameByHandleA) E(CreateFileMappingW)
     E(CreateFileMappingA) E(OpenFileMappingW) E(OpenFileMappingA) E(MapViewOfFile) E(MapViewOfFileEx) E(UnmapViewOfFile)
     E(FlushViewOfFile) E(GetDynamicTimeZoneInformation) E(GetSystemTimeAdjustment) E(SetSystemTime) E(SetLocalTime)

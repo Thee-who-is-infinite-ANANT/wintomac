@@ -226,16 +226,18 @@ u64 rt_guest_call(Ctx *c, u64 fn, int nargs, const u64 *args) {
 
 // ---- handles ----------------------------------------------------------------
 #define MAX_HANDLES 4096
-static struct { int kind; intptr_t host; } handles[MAX_HANDLES];
+static struct { int kind, owns_fd; intptr_t host; } handles[MAX_HANDLES];
 
 static pthread_mutex_t handle_lock = PTHREAD_MUTEX_INITIALIZER;
 u64 rt_handle_new(int kind, intptr_t host) {
     pthread_mutex_lock(&handle_lock);
     for (int i = 1; i < MAX_HANDLES; i++)
-        if (!handles[i].kind) { handles[i].kind = kind; handles[i].host = host; pthread_mutex_unlock(&handle_lock); return (u64)i * 4 + 0x1000; }
+        if (!handles[i].kind) { handles[i].kind = kind; handles[i].host = host; handles[i].owns_fd = 0; pthread_mutex_unlock(&handle_lock); return (u64)i * 4 + 0x1000; }
     pthread_mutex_unlock(&handle_lock);
     return 0;
 }
+void rt_handle_own_fd(u64 h) { u64 i = (h - 0x1000) / 4; if (h >= 0x1000 && i < MAX_HANDLES) handles[i].owns_fd = 1; }
+void rt_handle_disown_fd(u64 h) { u64 i = (h - 0x1000) / 4; if (h >= 0x1000 && i < MAX_HANDLES) handles[i].owns_fd = 0; }
 int rt_handle_get(u64 h, int kind, intptr_t *host) {
     u64 i = (h - 0x1000) / 4;
     if (h < 0x1000 || i >= MAX_HANDLES || handles[i].kind != kind) return 0;
@@ -243,7 +245,9 @@ int rt_handle_get(u64 h, int kind, intptr_t *host) {
 }
 void rt_handle_close(u64 h) {
     u64 i = (h - 0x1000) / 4;
-    if (h >= 0x1000 && i < MAX_HANDLES) handles[i].kind = H_NONE;
+    if (h < 0x1000 || i >= MAX_HANDLES) return;
+    if (handles[i].kind == H_FILE && handles[i].owns_fd && handles[i].host > 2) { rt_pipe_closed((int)handles[i].host); close((int)handles[i].host); }
+    handles[i].kind = H_NONE; handles[i].owns_fd = 0;
 }
 
 // ---- loader ---------------------------------------------------------------
@@ -283,14 +287,14 @@ static ShimFn missing_handler(const char *dll) {
     return mode && !strcmp(mode, "soft") ? soft_zero : missing_import;
 }
 
-extern const Shim shims_extra[];
+extern const Shim shims_extra[], shims_pipes[];
 extern const Shim shims_extra2[];
 extern const Shim shims_opengl[], shims_gl_gen[];
 extern const Shim shims_interp[];
 extern const Shim shims_ps5[], shims_ps5_vmem[];   // ps5_shims.c: imports of AnyPS5's Windows libraries (docs/ps5.md)
 const char *rt_extra_ordinal(const char *dll, u16 ord);
 static const Shim *const shim_tables[] = { shims_seh, shims_cxx_eh, shims_kernel32, shims_files, shims_msvcrt, shims_threads, shims_user32,
-                                           shims_misc, shims_d3dcompiler, shims_d3dreflect, shims_com, shims_xaudio2, shims_xinput, shims_dsound, shims_wasapi, shims_winsock, shims_extra, shims_extra2, shims_vulkan, shims_vulkan_gen, shims_opengl, shims_gl_gen, shims_d3d12, shims_d3d12_gen, shims_d3d12_ext, shims_d3d12_pso, shims_dxgi12, shims_interp, shims_advapi32, shims_kernel32x, shims_crt2, shims_win32x, shims_steam, shims_ps5, shims_ps5_vmem, NULL };
+                                           shims_misc, shims_d3dcompiler, shims_d3dreflect, shims_com, shims_xaudio2, shims_xinput, shims_dsound, shims_wasapi, shims_winsock, shims_extra, shims_extra2, shims_vulkan, shims_vulkan_gen, shims_opengl, shims_gl_gen, shims_d3d12, shims_d3d12_gen, shims_d3d12_ext, shims_d3d12_pso, shims_dxgi12, shims_interp, shims_advapi32, shims_kernel32x, shims_pipes, shims_crt2, shims_win32x, shims_steam, shims_ps5, shims_ps5_vmem, NULL };
 
 static ShimFn find_shim(const char *dll, const char *name) {
     for (int t = 0; shim_tables[t]; t++)

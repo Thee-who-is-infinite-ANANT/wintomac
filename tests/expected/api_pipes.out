@@ -1,0 +1,11 @@
+no server: refused, error 2
+server created: 1
+server connected and got ping
+client got pong
+client exit 0; after it closed: read 0, error 109
+server connected and got ping
+client got pong
+client exit 0; after it closed: read 0, error 109
+anonymous pipe: 3 bytes, then end 0 error 109
+opened and closed 2000 files
+[exit=0]

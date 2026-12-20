@@ -41,12 +41,18 @@ Useful switches: `WINTOMAC_HEADLESS=1` (windows stay hidden), `WINTOMAC_JOBS=N` 
 `WINTOMAC_JIT=0`, `WINTOMAC_D3D12_BACKEND=metal`. Code the analysis missed is logged to `wintomac_misses.txt`;
 feed it back with `--seeds-file`.
 
+A call with no shim stops the program, except in optional libraries (networking, certificates, theming,
+crash reporting), where it fails the way Windows would. The build lists such calls. `WINTOMAC_MISSING=soft|abort`
+changes this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` turns that off.
+
 ## Known limits
 
 * **64-bit programs only.** 32-bit `.exe` files are not supported.
 * **The first build of a large game is slow.** Every function is converted to C and optimised by clang:
   SuperTuxKart (94,000 functions, 1.7 GB of C) converts in about 2 minutes and then takes about 20 minutes to
   compile with 6 jobs on a 16 GB Apple M5 (about 12 with `WINTOMAC_CGFLAGS=-O1`). Rebuilds only recompile what changed.
+* **No geometry shaders or stream output, and no video playback.** See [docs/aaa_roadmap.md](docs/aaa_roadmap.md).
+* **Programs cannot start other programs.** Named pipes work, `CreateProcess` does not.
 * **No HTTPS through the Windows security API (SSPI)**, and no reading of resources embedded in an `.exe`
   (`FindResource`/`LoadResource`).
 * **No DRM, anti-cheat or kernel drivers**, by design.

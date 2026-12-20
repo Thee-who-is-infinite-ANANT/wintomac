@@ -251,7 +251,9 @@ SHIM(FormatMessageW) {  // (flags, source, id, lang, buf, size, args): plain "er
 // ---- pipes ---------------------------------------------------------------------------------------
 SHIM(CreatePipe) {  // (*read, *write, sa, size)
     int fds[2]; if (pipe(fds)) { rt_set_last_error(8); RET(0); }
-    ST64(A1, rt_handle_new(H_FILE, fds[0])); ST64(A2, rt_handle_new(H_FILE, fds[1])); RET(1);
+    u64 r = rt_handle_new(H_FILE, fds[0]), w = rt_handle_new(H_FILE, fds[1]);
+    rt_handle_own_fd(r); rt_handle_own_fd(w);
+    ST64(A1, r); ST64(A2, w); RET(1);
 }
 
 // ---- shell32 ----------------------------------------------------------------------------------------

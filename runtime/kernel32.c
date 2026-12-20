@@ -1,4 +1,7 @@
 // kernel32.dll shims (growing as games need them).
+#include <signal.h>
+#include <errno.h>
+#include <sys/stat.h>
 #include <malloc/malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,13 +50,18 @@ static int file_io(u64 h, u64 buf, u32 n, u64 done, u64 ov, int writing) {
         r = writing ? write((int)fd, (void *)buf, n) : read((int)fd, (void *)buf, n);
     }
     if (done) ST32(done, r < 0 ? 0 : (u32)r);
+    if (r < 0 && errno == EPIPE) { last_error = 232; return 0; }   // ERROR_NO_DATA: the reader closed the pipe
+    struct stat st;
+    if (!writing && r == 0 && n && !fstat((int)fd, &st) && (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode))) { last_error = 109; return 0; }   // ERROR_BROKEN_PIPE
     if (r < 0) { last_error = 30; return 0; }   // ERROR_READ_FAULT
     return 1;
 }
 SHIM(WriteFile) { RET(file_io(A1, A2, (u32)A3, A4, AN(5), 1)); }   // (h, buf, n, *written, overlapped)
 SHIM(ReadFile) { RET(file_io(A1, A2, (u32)A3, A4, AN(5), 0)); }
 SHIM(GetOverlappedResult) {  // (h, ov, *bytes, wait)
-    u64 st = LD64(A2);
+    u64 st = __atomic_load_n((u64 *)A2, __ATOMIC_SEQ_CST);
+    while (st == 0x103 && A4) { usleep(1000); st = __atomic_load_n((u64 *)A2, __ATOMIC_SEQ_CST); }   // still pending
+    if (st == 0x103) { last_error = 996; RET(0); }   // ERROR_IO_INCOMPLETE
     if (A3) ST32(A3, (u32)LD64(A2 + 8));
     if (st == 0xC0000011ull) { last_error = 38; RET(0); }
     if (st) { last_error = 30; RET(0); }
@@ -451,3 +459,6 @@ const Shim shims_kernel32[] = {
 #undef E
     { 0, 0, 0 }
 };
+
+// A write to a closed pipe must return an error, as on Windows, not kill the program.
+__attribute__((constructor)) static void ignore_sigpipe(void) { signal(SIGPIPE, SIG_IGN); }

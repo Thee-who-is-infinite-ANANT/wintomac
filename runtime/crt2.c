@@ -565,7 +565,7 @@ SHIM(_commit) { RET(fsync((int)A1) ? (u32)-1 : 0); }
 SHIM(_locking) { RET(0); }
 SHIM(_umask) { RET((u32)umask(0) & 0x180); }
 SHIM(_getpid) { RET((u32)getpid()); }
-SHIM(_open_osfhandle) { intptr_t fd; if (rt_handle_get(A1, H_FILE, &fd)) RET((u32)fd); SETERR(W_EBADF); RET((u32)-1); }
+SHIM(_open_osfhandle) { intptr_t fd; if (rt_handle_get(A1, H_FILE, &fd)) { rt_handle_disown_fd(A1); RET((u32)fd); } SETERR(W_EBADF); RET((u32)-1); }
 static FILE *open_file(const char *win, const char *mode) {
     char host[4096], m[16]; rt_host_path(win, host, sizeof host);
     size_t k = 0; for (const char *p = mode; *p && k + 1 < sizeof m; p++) if (strchr("rwa+bx", *p)) m[k++] = *p;   // drop t, c, n, S, R, T, D, ccs=

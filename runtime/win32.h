@@ -76,6 +76,10 @@ u64 rt_module_base_for(u64 addr, u64 *size);            // image containing addr
 
 // Handles: small table mapping guest HANDLE values to host objects.
 enum { H_NONE, H_FILE, H_WAIT, H_WINDOW, H_GLRC };
+void rt_handle_own_fd(u64 h);                 // CloseHandle also closes the file descriptor
+void rt_handle_disown_fd(u64 h);              // the C runtime took the descriptor over (_open_osfhandle)
+u64 rt_pipe_open(const char *name);           // CreateFile of \\.\pipe\name; 0 if it is not a pipe name
+void rt_pipe_closed(int fd);
 u64 rt_handle_new(int kind, intptr_t host);
 int rt_handle_get(u64 h, int kind, intptr_t *host);
 void rt_handle_close(u64 h);
