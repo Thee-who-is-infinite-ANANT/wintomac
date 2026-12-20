@@ -81,7 +81,10 @@ No agent? [Open an issue](.github/ISSUE_TEMPLATE/program-report.md) with what yo
 
 **No AAA game has been run yet.** The one Unreal Engine program tried is the demo above.
 
-![The AirSim Blocks demo: the drone in flight before a wall of blocks, a sphere, a cone and the sky](docs/media/airsim_blocks.png)
+[![A drone flying between towers of blocks in the AirSim Blocks demo](docs/media/airsim_flight.gif)](docs/media/airsim_flight.mp4)
+
+*The Unreal Engine 4 demo, recompiled and running on Apple Silicon (DirectX 11), flown by a script. Click for the
+[27-second clip](docs/media/airsim_flight.mp4).*
 
 The test suite (104 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
 
