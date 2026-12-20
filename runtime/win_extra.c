@@ -413,6 +413,8 @@ SHIM(GetTextExtentPoint32W) { ST32(A4, (u32)A3 * 7); ST32(A4 + 4, 16); RET(1); }
 
 // ---- imm32: no IME on this path (SDL uses macOS text input via our WM_CHAR) ------------------------------
 SHIM(ImmGetContext) { RET(0); }
+SHIM(ImmCreateContext) { RET(0); }
+SHIM(ImmGetProperty) { RET(0); }
 SHIM(ImmReleaseContext) { RET(1); }
 SHIM(ImmAssociateContext) { RET(0); }
 SHIM(ImmAssociateContextEx) { RET(1); }
@@ -428,6 +430,7 @@ SHIM(ImmGetOpenStatus) { RET(0); }
 SHIM(ImmSetOpenStatus) { RET(1); }
 
 // ---- setupapi / cfgmgr32: no PnP device tree (HID controllers come through XInput/SDL instead) ---------------
+SHIM(SetupDiGetClassDevsExW) { rt_set_last_error(13); RET((u64)-1); }
 SHIM(SetupDiGetClassDevsA) { rt_set_last_error(13); RET((u64)-1); }
 SHIM(SetupDiGetClassDevsW) { rt_set_last_error(13); RET((u64)-1); }
 SHIM(SetupDiEnumDeviceInfo) { rt_set_last_error(259); RET(0); }   // ERROR_NO_MORE_ITEMS
@@ -506,7 +509,7 @@ const Shim shims_extra[] = {
     E(CreatePipe) E(CommandLineToArgvW) E(SHGetFolderPathW) E(SHGetFolderPathA) E(SHGetKnownFolderPath) E(SHGetPathFromIDListW)
     E(SHBrowseForFolderW) E(SHParseDisplayName) E(SHOpenFolderAndSelectItems) E(SHCreateDirectoryExW) E(ShellExecuteW) E(Shell_NotifyIconW)
     E(DragAcceptFiles) E(DragFinish) E(DragQueryFileW) E(BitBlt) E(StretchBlt)
-    E(CombineRgn) E(CreateRectRgn) E(CreateSolidBrush) E(CreateFontIndirectW) E(CreateDCW)
+    E(CombineRgn) E(CreateRectRgn) E(ImmCreateContext) E(ImmGetProperty) E(SetupDiGetClassDevsExW) E(CreateSolidBrush) E(CreateFontIndirectW) E(CreateDCW)
     E(CreateFontW) E(CreatePen) E(CopyImage) E(ExtTextOutW) E(Rectangle) E(SetBkMode) E(SetTextColor)
     E(GetDeviceGammaRamp) E(SetDeviceGammaRamp) E(waveOutGetNumDevs) E(waveInGetNumDevs) E(waveOutGetErrorTextW)
     { NULL, "waveOutOpen", sh_waveNoDriver }, { NULL, "waveOutClose", sh_waveNoDriver }, { NULL, "waveOutWrite", sh_waveNoDriver },

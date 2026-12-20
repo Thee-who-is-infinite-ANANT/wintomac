@@ -299,6 +299,7 @@ SHIM(InitializeCriticalSection) { memset((void *)A1, 0, 40); cs_mutex(A1); RET(0
 SHIM(InitializeCriticalSectionAndSpinCount) { memset((void *)A1, 0, 40); cs_mutex(A1); RET(1); }
 SHIM(SetCriticalSectionSpinCount) { RET(0); }   // no spinning here; the previous count
 SHIM(InitializeCriticalSectionEx) { memset((void *)A1, 0, 40); cs_mutex(A1); RET(1); }
+SHIM(__vcrt_InitializeCriticalSectionEx) { sh_InitializeCriticalSectionEx(c); }
 SHIM(EnterCriticalSection) { pthread_mutex_lock(cs_mutex(A1)); RET(0); }
 SHIM(TryEnterCriticalSection) { RET(pthread_mutex_trylock(cs_mutex(A1)) == 0); }
 SHIM(LeaveCriticalSection) { pthread_mutex_unlock(cs_mutex(A1)); RET(0); }
@@ -525,7 +526,7 @@ const Shim shims_kernel32[] = {
     E(Sleep), E(QueryPerformanceCounter), E(QueryPerformanceFrequency), E(GetTickCount),
     E(GetTickCount64), E(GetSystemTimeAsFileTime), E(GetProcessHeap), E(GetProcessHeaps), E(HeapAlloc), E(HeapFree),
     E(HeapReAlloc), E(IsDebuggerPresent), E(IsProcessorFeaturePresent),
-    E(InitializeCriticalSection), E(InitializeCriticalSectionAndSpinCount), E(InitializeCriticalSectionEx), E(SetCriticalSectionSpinCount),
+    E(InitializeCriticalSection), E(InitializeCriticalSectionAndSpinCount), E(InitializeCriticalSectionEx), E(SetCriticalSectionSpinCount), E(__vcrt_InitializeCriticalSectionEx),
     E(EnterCriticalSection), E(TryEnterCriticalSection), E(LeaveCriticalSection), E(DeleteCriticalSection),
     E(TlsAlloc), E(TlsFree), E(TlsGetValue), E(TlsSetValue),
     E(VirtualQuery), E(VirtualProtect), E(VirtualAlloc), E(VirtualFree),

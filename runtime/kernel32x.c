@@ -1046,6 +1046,60 @@ SHIM(Thread32Next) { rt_set_last_error(ERR_NO_MORE_FILES); RET(0); }
 static u64 dll_cookie = 0xD11C0000;
 SHIM(AddDllDirectory) { RET(__atomic_add_fetch(&dll_cookie, 1, __ATOMIC_SEQ_CST)); }
 SHIM(RemoveDllDirectory) { RET(1); }
+// PE resources, read from the module's mapped headers. An HRSRC is the address of its IMAGE_RESOURCE_DATA_ENTRY.
+static u16 res_upper(u16 x) { return x >= 'a' && x <= 'z' ? x - 32 : x; }
+// One level of the resource tree. want: a Win32 name (id below 0x10000 or "#id" or a string); 0 with any: the first entry.
+static u64 res_entry(u64 root, u64 dir, u64 want, int wide, int any) {
+    u32 named = LD16(dir + 12), ids = LD16(dir + 14);
+    char a[260] = ""; u16 w[260]; size_t len = 0;
+    if (!any && want >= 0x10000) {
+        for (; len < 259; len++) { w[len] = wide ? LD16(want + 2 * len) : LD8(want + len); if (!w[len]) break; a[len] = (char)w[len]; }
+        if (a[0] == '#') want = (u64)atoi(a + 1) & 0xFFFF;
+    }
+    for (u32 i = 0; i < named + ids; i++) {
+        u64 e = dir + 16 + 8 * i;
+        u32 name = LD32(e);
+        if (!any && want < 0x10000) { if ((name & 0x80000000u) || name != want) continue; }
+        else if (!any) {
+            if (!(name & 0x80000000u)) continue;
+            u64 s = root + (name & 0x7FFFFFFF);
+            if (LD16(s) != len) continue;
+            size_t k = 0; while (k < len && res_upper(LD16(s + 2 + 2 * k)) == res_upper(w[k])) k++;
+            if (k != len) continue;
+        }
+        return e;
+    }
+    return 0;
+}
+static u64 find_resource(u64 mod, u64 type, u64 name, int lang, int wide) {
+    u64 size, base = mod ? rt_module_base_for(mod, &size) : rt_image_base;
+    u64 opt = base ? base + LD32(base + 0x3c) + 24 : 0;
+    u32 rva = opt ? LD32(opt + 128) : 0;
+    if (!rva) { rt_set_last_error(1812); return 0; }   // ERROR_RESOURCE_DATA_NOT_FOUND
+    u64 root = base + rva, e = res_entry(root, root, type, wide, 0);
+    if (!e || !(LD32(e + 4) & 0x80000000u)) { rt_set_last_error(1813); return 0; }   // ERROR_RESOURCE_TYPE_NOT_FOUND
+    e = res_entry(root, root + (LD32(e + 4) & 0x7FFFFFFF), name, wide, 0);
+    if (!e || !(LD32(e + 4) & 0x80000000u)) { rt_set_last_error(1814); return 0; }   // ERROR_RESOURCE_NAME_NOT_FOUND
+    u64 langs = root + (LD32(e + 4) & 0x7FFFFFFF);
+    e = lang > 0 ? res_entry(root, langs, (u64)lang, 0, 0) : 0;
+    if (!e) e = res_entry(root, langs, 0, 0, 1);
+    if (!e) { rt_set_last_error(1815); return 0; }   // ERROR_RESOURCE_LANG_NOT_FOUND
+    return root + (LD32(e + 4) & 0x7FFFFFFF);
+}
+SHIM(FindResourceA) { RET(find_resource(A1, A3, A2, 0, 0)); }                       // (module, name, type)
+SHIM(FindResourceW) { RET(find_resource(A1, A3, A2, 0, 1)); }
+SHIM(FindResourceExA) { RET(find_resource(A1, A2, A3, (u16)A4, 0)); }               // (module, type, name, language)
+SHIM(FindResourceExW) { RET(find_resource(A1, A2, A3, (u16)A4, 1)); }
+SHIM(LoadResource) {
+    u64 size, base = A1 ? rt_module_base_for(A1, &size) : rt_image_base;
+    RET(A2 && base ? base + LD32(A2) : 0);
+}
+SHIM(SizeofResource) { RET(A2 ? LD32(A2 + 4) : 0); }
+SHIM(LockResource) { RET(A1); }
+SHIM(FreeResource) { RET(0); }
+SHIM(GetDllDirectoryW) { if (A1 && A2) ST16(A2, 0); RET(0); }                     // none has been set
+SHIM(__telemetry_main_invoke_trigger) { RET(0); }
+SHIM(__telemetry_main_return_trigger) { RET(0); }
 SHIM(SetDllDirectoryW) { RET(1); }
 SHIM(SetDllDirectoryA) { RET(1); }
 SHIM(SetDefaultDllDirectories) { RET(1); }
@@ -1381,7 +1435,9 @@ const Shim shims_kernel32x[] = {
     E(FlushProcessWriteBuffers) E(InitOnceInitialize) E(InitOnceExecuteOnce)
     E(InitOnceBeginInitialize) E(InitOnceComplete) E(HeapCreate) E(HeapDestroy) E(HeapCompact) E(HeapValidate) E(HeapSetInformation)
     E(HeapQueryInformation) E(HeapLock) E(HeapUnlock) E(VirtualAllocEx) E(VirtualFreeEx) E(VirtualQueryEx) E(VirtualProtectEx)
-    E(GetLogicalProcessorInformation) E(GetLogicalProcessorInformationEx) E(K32EnumProcessModules) E(K32EnumProcessModulesEx) E(K32EnumProcesses)
+    E(GetLogicalProcessorInformation) E(GetLogicalProcessorInformationEx) E(K32EnumProcessModules) E(K32EnumProcessModulesEx) E(K32EnumProcesses) E(FindResourceA) E(FindResourceW) E(FindResourceExA) E(FindResourceExW) E(LoadResource)
+    E(SizeofResource) E(LockResource) E(FreeResource) E(GetDllDirectoryW)
+    E(__telemetry_main_invoke_trigger) E(__telemetry_main_return_trigger)
     E(K32GetModuleBaseNameW) E(K32GetModuleBaseNameA) E(K32GetModuleFileNameExW) E(K32GetModuleFileNameExA) E(K32GetModuleInformation)
     E(K32GetPerformanceInfo) E(QueryFullProcessImageNameW) E(QueryFullProcessImageNameA) E(Module32FirstW) E(Module32NextW)
     E(Module32First) E(Module32Next) E(Thread32First) E(Thread32Next) E(AddDllDirectory) E(RemoveDllDirectory) E(SetDllDirectoryW)

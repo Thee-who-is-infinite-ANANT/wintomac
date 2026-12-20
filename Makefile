@@ -125,7 +125,12 @@ build/msvc_%.exe: tests/src/msvc_%.cpp build/libvcruntime140_eh.a
 	$(WINCC) -o $@ build/msvc_$*.o build/libvcruntime140_eh.a
 
 # Win32 API coverage tests (tools/api_coverage.py): expected output in tests/expected (what Windows prints).
-API_TESTS := $(patsubst tests/src/%.c,%,$(wildcard tests/src/api_*.c))
+build/api_resource.exe: tests/src/api_resource.c tests/src/api_resource.rc
+	@mkdir -p build
+	x86_64-w64-mingw32-windres tests/src/api_resource.rc -O coff -o build/api_resource.res.o
+	x86_64-w64-mingw32-gcc -O2 tests/src/api_resource.c build/api_resource.res.o -o $@
+
+API_TESTS := $(filter-out api_resource,$(patsubst tests/src/%.c,%,$(wildcard tests/src/api_*.c)))
 $(API_TESTS:%=build/%.exe): build/%.exe: tests/src/%.c
 	@mkdir -p build
 	$(WINCC) -O2 -o $@ $< -ladvapi32 -lshlwapi -lbcrypt -lcrypt32 -lshell32 -lole32 -lsynchronization -lwinhttp -ldwmapi -liphlpapi -lmfplat -lws2_32 -luser32 -ladvapi32 -lsynchronization -lpsapi

@@ -997,9 +997,16 @@ SHIM(RoOriginateErrorW) { RET(0); }
 SHIM(MFStartup) { RET(0); }
 SHIM(MFShutdown) { RET(0); }
 
+SHIM(LoadCursorFromFileW) { RET(0x10001); }   // as LoadCursorW: the system arrow stands in
+SHIM(LoadCursorFromFileA) { RET(0x10001); }
+SHIM(PtInRegion) { RET(0); }                  // regions have no shape here
+SHIM(D3DPERF_BeginEvent) { RET(0); }          // graphics profiler markers: nothing is listening
+SHIM(D3DPERF_EndEvent) { RET(0); }
+SHIM(D3DPERF_GetStatus) { RET(0); }
 const Shim shims_win32x[] = {
 #define E(n) { NULL, #n, sh_##n },
     E(MFStartup) E(MFShutdown)
+    E(LoadCursorFromFileW) E(LoadCursorFromFileA) E(PtInRegion) E(D3DPERF_BeginEvent) E(D3DPERF_EndEvent) E(D3DPERF_GetStatus)
     E(MapWindowPoints) E(GetAncestor) E(IsChild) E(GetWindow) E(GetTopWindow) E(GetNextWindow) E(EnumChildWindows) E(EnumThreadWindows)
     E(FindWindowW) E(FindWindowA) E(FindWindowExW) E(FindWindowExA) E(WindowFromPoint) E(ChildWindowFromPoint) E(ChildWindowFromPointEx)
     E(RealChildWindowFromPoint) E(BringWindowToTop) E(GetCursor) E(CreateCursor) E(GetCursorInfo) E(GetIconInfo) E(GetIconInfoExW)

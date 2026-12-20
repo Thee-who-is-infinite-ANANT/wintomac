@@ -83,7 +83,7 @@ No agent? [Open an issue](.github/ISSUE_TEMPLATE/program-report.md) with what yo
 
 ![The AirSim Blocks demo's front camera: a wall of blocks, a sphere, a cone and the sky](docs/media/airsim_blocks.png)
 
-The test suite (99 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
+The test suite (101 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
 
 ## The app
 

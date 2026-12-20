@@ -296,6 +296,15 @@ SHIM(GetWindowRect) {
     x = w->x; y = w->y;
     ST32(A2, (u32)x); ST32(A2 + 4, (u32)y); ST32(A2 + 8, (u32)(x + cw)); ST32(A2 + 12, (u32)(y + ch)); RET(1);
 }
+SHIM(GetWindowInfo) {   // (hwnd, WINDOWINFO*): 60 bytes; our windows have no border, so both rectangles match
+    u64 p = A2;
+    if (!p || !win_get(A1)) RET(0);
+    memset((void *)(p + 4), 0, 56);
+    Win *w = win_get(A1); int cw, ch; client_size(w, &cw, &ch);
+    ST32(p + 4, (u32)w->x); ST32(p + 8, (u32)w->y); ST32(p + 12, (u32)(w->x + cw)); ST32(p + 16, (u32)(w->y + ch));
+    memcpy((void *)(p + 20), (void *)(p + 4), 16);
+    RET(1);
+}
 SHIM(AdjustWindowRect) { RET(1); }      // our windows have no non-client area: outer == client
 SHIM(AdjustWindowRectEx) { RET(1); }
 SHIM(AdjustWindowRectExForDpi) { RET(1); }
@@ -1240,7 +1249,7 @@ const Shim shims_user32[] = {
 #define E(n) { NULL, #n, sh_##n }
     E(RegisterClassExW), E(RegisterClassExA), E(RegisterClassW), E(RegisterClassA), E(UnregisterClassW), E(UnregisterClassA),
     E(CreateWindowExW), E(CreateWindowExA), E(DestroyWindow), E(ShowWindow), E(UpdateWindow), E(SetWindowTextW), E(SetWindowTextA),
-    E(GetClientRect), E(GetWindowRect), E(AdjustWindowRect), E(AdjustWindowRectEx), E(AdjustWindowRectExForDpi), E(SetWindowPos),
+    E(GetClientRect), E(GetWindowRect), E(GetWindowInfo), E(AdjustWindowRect), E(AdjustWindowRectEx), E(AdjustWindowRectExForDpi), E(SetWindowPos),
     E(MoveWindow), E(IsWindowVisible), E(IsIconic), E(IsWindow), E(SetWindowLongPtrW), E(GetWindowLongPtrW), E(SetWindowLongPtrA),
     E(GetWindowLongPtrA), E(SetWindowLongW), E(GetWindowLongW), E(SetWindowLongA), E(GetWindowLongA),
     E(PeekMessageW), E(PeekMessageA), E(GetMessageW), E(GetMessageA), E(WaitMessage), E(TranslateMessage), E(DispatchMessageW),

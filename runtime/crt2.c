@@ -1172,7 +1172,13 @@ SHIM(__std_exception_copy) {  // (const data *src, data *dst)
 }
 SHIM(__std_exception_destroy) { if (LD8(A1 + 8)) free((void *)LD64(A1)); ST64(A1, 0); ST8(A1 + 8, 0); RET(0); }
 SHIM(__std_terminate) { die("std::terminate"); }
-SHIM(_purecall) { die("pure virtual function call"); }
+static u64 purecall_handler;
+SHIM(_set_purecall_handler) { u64 old = purecall_handler; purecall_handler = A1; RET(old); }
+SHIM(_get_purecall_handler) { RET(purecall_handler); }
+SHIM(_purecall) {   // the program's handler runs first (engines log the failure there); the process still ends
+    if (purecall_handler) rt_guest_call(c, purecall_handler, 0, NULL);
+    die("pure virtual function call");
+}
 SHIM(__std_type_info_compare) { if (A1 == A2) RET(0); RET((u32)strcmp((char *)(A1 + 9), (char *)(A2 + 9))); }   // data is type_info+8: { undecorated*, char decorated[] }
 SHIM(__std_type_info_hash) { u64 h = 0xcbf29ce484222325ull; for (const u8 *p = (const u8 *)(A1 + 9); *p; p++) { h ^= *p; h *= 0x100000001b3ull; } RET(h); }
 SHIM(__std_type_info_destroy_list) { RET(0); }
@@ -1320,7 +1326,7 @@ const Shim shims_crt2[] = {
     { NULL, "_mkgmtime", sh__mkgmtime64 }, { NULL, "_difftime", sh__difftime64 }, { NULL, "timespec_get", sh__timespec64_get },
     E(_lock_locales) E(_unlock_locales) E(__strncnt) E(_Getdays) E(_Getmonths) E(_W_Getdays) E(_W_Getmonths) E(_Gettnames) E(_W_Gettnames)
     E(_Strftime) E(_Wcsftime)
-    E(__std_exception_copy) E(__std_exception_destroy) E(__std_terminate) E(_purecall) E(__std_type_info_compare) E(__std_type_info_hash)
+    E(__std_exception_copy) E(__std_exception_destroy) E(__std_terminate) E(_purecall) E(_set_purecall_handler) E(_get_purecall_handler) E(__std_type_info_compare) E(__std_type_info_hash)
     E(__std_type_info_destroy_list) E(__std_type_info_name) E(_CxxThrowException) E(__DestructExceptionObject) E(__RTtypeid)
     E(__RTDynamicCast) E(__RTCastToVoid)
 #undef E

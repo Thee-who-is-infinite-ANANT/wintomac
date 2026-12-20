@@ -1,0 +1,2 @@
+101 RCDATA { "by number\0" }
+GREETING RCDATA { "by name\0" }

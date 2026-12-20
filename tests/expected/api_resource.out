@@ -1,0 +1,7 @@
+101: "by number", 10 bytes
+#101: "by number", 10 bytes
+greeting: "by name", 8 bytes
+ex: "by name", 8 bytes
+absent name: not found, error 1814
+absent type: not found, error 1813
+[exit=0]
