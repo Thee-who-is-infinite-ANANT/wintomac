@@ -237,15 +237,32 @@ SHIM(GetStringTypeW) {  // (CT_CTYPE1, src, n, WORD *out): C1_UPPER 1 LOWER 2 DI
     }
     RET(1);
 }
-SHIM(FormatMessageW) {  // (flags, source, id, lang, buf, size, args): plain "error N" text
-    char msg[64]; snprintf(msg, sizeof msg, "Windows error %u\r\n", (u32)A3);
-    if ((u32)A1 & 0x100) {   // FORMAT_MESSAGE_ALLOCATE_BUFFER: *buf receives a LocalAlloc'd string
-        size_t n = strlen(msg); u16 *w = calloc(n + 1, 2); for (size_t i = 0; i < n; i++) w[i] = (u8)msg[i];
-        ST64(AN(5), (u64)w); RET(n);
+char *rt_format_message(const char *t, int wide, u64 args);   // win_misc.c
+SHIM(FormatMessageW) {  // (flags, source, id, lang, buf, size, args): own templates; system errors as "Windows error N"
+    u32 flags = (u32)A1; char *s;
+    if (flags & 0x400) {
+        size_t n = 0; while (LD16(A2 + 2 * n)) n++;
+        char *t = calloc(3 * n + 1, 1); for (size_t i = 0, o = 0; i < n; i++) {
+            u32 u = LD16(A2 + 2 * i);
+            if (u < 0x80) t[o++] = (char)u;
+            else if (u < 0x800) { t[o++] = (char)(0xC0 | u >> 6); t[o++] = (char)(0x80 | (u & 63)); }
+            else { t[o++] = (char)(0xE0 | u >> 12); t[o++] = (char)(0x80 | (u >> 6 & 63)); t[o++] = (char)(0x80 | (u & 63)); }
+        }
+        u64 args = AN(7) ? (flags & 0x2000 ? AN(7) : LD64(AN(7))) : 0;
+        if (flags & 0x200) s = t; else { s = rt_format_message(t, 1, args); free(t); }
+    } else { s = malloc(64); snprintf(s, 64, "Windows error %u\r\n", (u32)A3); }
+    u16 *w = calloc(strlen(s) + 1, 2); size_t n = 0;
+    for (const u8 *p = (const u8 *)s; *p;) {
+        u32 cp; int k = *p < 0x80 ? 1 : *p < 0xE0 ? 2 : *p < 0xF0 ? 3 : 4;
+        cp = k == 1 ? *p : *p & (0x7F >> k);
+        for (int i = 1; i < k; i++) cp = cp << 6 | (p[i] & 63);
+        p += k;
+        if (cp >= 0x10000) { cp -= 0x10000; w[n++] = (u16)(0xD800 | cp >> 10); w[n++] = (u16)(0xDC00 | (cp & 0x3FF)); } else w[n++] = (u16)cp;
     }
-    u32 cap = (u32)AN(6); size_t n = strlen(msg); if (n >= cap) n = cap ? cap - 1 : 0;
-    for (size_t i = 0; i < n; i++) ST16(AN(5) + 2 * i, (u8)msg[i]); if (cap) ST16(AN(5) + 2 * n, 0);
-    RET(n);
+    free(s);
+    if (flags & 0x100) { ST64(AN(5), (u64)w); RET(n); }
+    if (n >= (u32)AN(6)) { free(w); rt_set_last_error(122); RET(0); }
+    memcpy((void *)AN(5), w, 2 * n + 2); free(w); RET(n);
 }
 
 // ---- pipes ---------------------------------------------------------------------------------------

@@ -1,0 +1,64 @@
+-- code pages
+MultiByteToWideChar(CP_UTF8, 0, "h\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80", -1, NULL, 0) -> 6, 0
+0068 00e9 20ac d83d de00 0000 
+0061 fffd 0062 
+MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, "a\xff", 2, w, 64) -> 0, 1113
+MultiByteToWideChar(CP_UTF8, 0, "abcdef", -1, w, 3) -> 0, 122
+20ac 201c 00e9 
+WideCharToMultiByte(CP_UTF8, 0, L"h\x00e9\x20ac", -1, NULL, 0, NULL, NULL) -> 7, 0
+3 80 3f 7a 1
+WideCharToMultiByte(CP_UTF8, 0, L"abcdef", -1, a, 3, NULL, NULL) -> 0, 122
+-- strings
+lstrlenA("hello") -> 5, 0
+lstrcmpA("a", "B") < 0 -> 1, 0
+lstrcmpA("abc", "Abc") < 0 -> 1, 0
+lstrcmpA("b", "a") > 0 -> 1, 0
+lstrcmpiA("abc", "ABC") -> 0, 0
+CompareStringA(LOCALE_INVARIANT, NORM_IGNORECASE, "abc", -1, "ABD", -1) -> 1, 0
+CompareStringOrdinal(L"abc", -1, L"ABC", -1, TRUE) -> 2, 0
+CompareStringOrdinal(L"a", 1, L"B", 1, FALSE) -> 3, 0
+abc
+MIXED 123
+mixed 123
+IsCharAlphaA('a') -> 1, 0
+IsCharAlphaA('1') -> 0, 0
+-7|00042|ff|FF|str|z|5   |1099511627776|abc
+-- formatting
+11 [one and 2 %]
+GetNumberFormatA(LOCALE_INVARIANT, 0, "1234567.5", NULL, a, sizeof a) -> 13, 0
+1,234,567.50
+GetDateFormatA(LOCALE_INVARIANT, 0, &st, "yyyy-MM-dd ddd dddd MMM MMMM d M yy", a, sizeof a) -> 40, 0
+2024-03-05 Tue Tuesday Mar March 5 3 24
+GetTimeFormatA(LOCALE_INVARIANT, 0, &st, "HH:mm:ss h:m:s tt 'at'", a, sizeof a) -> 21, 0
+07:08:09 7:8:9 AM at
+-- time
+SystemTimeToFileTime(&st, &ft) -> 1, 0
+01da6ecb e0d19920
+FileTimeToSystemTime(&ft, &back) -> 1, 0
+2024-3-5 dow 2 7:8:9.10
+SystemTimeToFileTime(&bad, &ft) -> 0, 87
+CompareFileTime(&one, &two) -> -1, 0
+SystemTimeToFileTime(&st, &ft) -> 1, 0
+FileTimeToDosDateTime(&ft, &dd, &dt) -> 1, 0
+5865 3904
+DosDateTimeToFileTime(dd, dt, &lt) -> 1, 0
+01da6ecb e0377c00
+MulDiv(100, 3, 7) -> 43, 0
+MulDiv(-5, 1, 2) -> -3, 0
+MulDiv(1, 1, 0) -> -1, 0
+QueryPerformanceFrequency(&q) && q.QuadPart > 0 -> 1, 0
+slept 1
+-- environment and modules
+SetEnvironmentVariableA("WTM_T", "value") -> 1, 0
+GetEnvironmentVariableA("wtm_t", a, sizeof a) -> 5, 0
+value
+GetEnvironmentVariableA("WTM_T", a, 2) -> 6, 0
+ExpandEnvironmentStringsA("<%WTM_T%|%nope%|%", a, sizeof a) -> 16, 0
+<value|%nope%|%
+SetEnvironmentVariableA("WTM_T", NULL) -> 1, 0
+GetEnvironmentVariableA("WTM_T", a, sizeof a) -> 0, 203
+GetModuleHandleA("kernel32") != NULL -> 1, 0
+GetModuleHandleA("KERNEL32.DLL") != NULL -> 1, 0
+GetProcAddress(GetModuleHandleA("kernel32"), "NoSuchFunction") -> 0, 127
+GetProcAddress(GetModuleHandleA("kernel32"), "Sleep") != NULL -> 1, 0
+[exit=0]

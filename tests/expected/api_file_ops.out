@@ -1,0 +1,70 @@
+CreateDirectoryA("fo", NULL) -> 1, 0
+CreateDirectoryA("fo", NULL) -> 0, 183
+CreateDirectoryA("fo\\a\\b", NULL) -> 0, 3
+CreateDirectoryA("fo\\Sub", NULL) -> 1, 0
+create 1, 0
+WriteFile(f, "0123456789", 10, &n, NULL) -> 1, 0
+GetFileSize(f, NULL) -> 10, 0
+SetFilePointer(f, -4, NULL, FILE_END) -> 6, 0
+ReadFile(f, buf, 100, &n, NULL) -> 1, 0
+read 4 [6789]
+ReadFile(f, buf, 100, &n, NULL) -> 1, 0
+at end read 0
+SetFilePointer(f, -100, NULL, FILE_BEGIN) -> 4294967295, 0
+SetFilePointer(f, 20, NULL, FILE_BEGIN) -> 20, 0
+SetEndOfFile(f) -> 1, 0
+GetFileSizeEx(f, &li) -> 1, 0
+size 20
+SetFilePointerEx(f, li, NULL, FILE_BEGIN) -> 1, 0
+SetFilePointerEx(f, zero, &li, FILE_CURRENT) -> 1, 0
+pos 3
+GetFileInformationByHandle(f, &info) -> 1, 0
+links 1 size 20 dir 0
+SetFileTime(f, NULL, NULL, &ft) -> 1, 0
+GetFileTime(f, NULL, NULL, &back) -> 1, 0
+time kept 1
+FlushFileBuffers(f) -> 1, 0
+CloseHandle(f) -> 1, 0
+CreateFileA("fo\\missing", GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL) == INVALID_HANDLE_VALUE -> 1, 0
+(long long)(intptr_t)CreateFileA("fo\\nodir\\x", GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL) -> -1, 3
+(long long)(intptr_t)CreateFileA("fo\\one.txt", GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL) -> -1, 80
+open-always existing 1, 183
+WriteFile(f, "x", 1, &n, NULL) -> 0, 5
+(int)GetFileAttributesA("fo\\Sub") -> 16, 0
+GetFileAttributesA("fo\\one.txt") != INVALID_FILE_ATTRIBUTES -> 1, 0
+(int)GetFileAttributesA("fo\\missing") -> -1, 2
+(int)GetFileAttributesA("fo\\nodir\\missing") -> -1, 3
+GetFileAttributesExA("fo\\one.txt", GetFileExInfoStandard, &ad) -> 1, 0
+size 20
+CopyFileA("fo\\one.txt", "fo\\two.dat", TRUE) -> 1, 0
+CopyFileA("fo\\one.txt", "fo\\two.dat", TRUE) -> 0, 80
+MoveFileA("fo\\two.dat", "fo\\one.txt") -> 0, 183
+MoveFileExA("fo\\two.dat", "fo\\three.dat", MOVEFILE_REPLACE_EXISTING) -> 1, 0
+DeleteFileA("fo\\two.dat") -> 0, 2
+CopyFileA("fo\\one.txt", "fo\\w.dat", TRUE) -> 1, 0
+MoveFileExW(L"fo\\w.dat", L"fo\\one.txt", 0) -> 0, 183
+MoveFileExW(L"fo\\w.dat", L"fo\\one.txt", MOVEFILE_REPLACE_EXISTING) -> 1, 0
+CopyFileA("fo\\one.txt", "fo\\w.dat", TRUE) -> 1, 0
+DeleteFileA("fo\\w.dat") -> 1, 0
+fo\*: end 18: One.TXT Sub/ three.dat
+fo\*.*: end 18: One.TXT Sub/ three.dat
+fo\*.txt: end 18: One.TXT
+fo\O?e.*: end 18: One.TXT
+fo\*.none: none, 2
+nodir\*: none, 3
+RemoveDirectoryA("fo") -> 0, 145
+DeleteFileA("fo\\Sub") -> 0, 5
+DeleteFileA("fo\\one.txt") -> 1, 0
+DeleteFileA("fo\\three.dat") -> 1, 0
+RemoveDirectoryA("fo\\Sub") -> 1, 0
+RemoveDirectoryA("fo") -> 1, 0
+RemoveDirectoryA("fo") -> 0, 2
+full tail \a\c.txt
+C:\x\z.bin [z.bin]
+GetFullPathNameA("C:\\abc", 2, buf, NULL) -> 7, 0
+SetCurrentDirectoryA("no_such_dir") -> 0, 2
+temp ends with slash 1
+GetDriveTypeA("C:\\") -> 3, 0
+GetDiskFreeSpaceExA(".", &fr, &tot, NULL) -> 1, 0
+space sane 1
+[exit=0]

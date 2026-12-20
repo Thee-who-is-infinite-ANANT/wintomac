@@ -308,6 +308,7 @@ static int move_file(u64 a, u64 b, int wide, u32 flags) {   // MOVEFILE_REPLACE_
     return 1;
 }
 SHIM(MoveFileExA) { RET(move_file(A1, A2, 0, (u32)A3)); }
+SHIM(MoveFileExW) { RET(move_file(A1, A2, 1, (u32)A3)); }
 SHIM(MoveFileW) { RET(move_file(A1, A2, 1, 0)); }
 SHIM(MoveFileA) { RET(move_file(A1, A2, 0, 0)); }
 SHIM(MoveFileWithProgressW) { RET(move_file(A1, A2, 1, (u32)AN(5))); }
@@ -340,6 +341,22 @@ SHIM(AreFileApisANSI) { RET(1); }
 SHIM(SetFileApisToANSI) { RET(0); }
 SHIM(SetFileApisToOEM) { RET(0); }
 SHIM(CompareFileTime) { u64 a = LD64(A1), b = LD64(A2); RET((u32)(a < b ? -1 : a > b ? 1 : 0)); }
+// MS-DOS date/time (zip archives use it): day, month, year since 1980 / seconds halved, minute, hour.
+SHIM(FileTimeToDosDateTime) {  // (const FILETIME*, WORD *date, WORD *time)
+    time_t t = (time_t)(LD64(A1) / 10000000ull - 11644473600ull); struct tm g; gmtime_r(&t, &g);
+    if (g.tm_year < 80 || g.tm_year > 207) { rt_set_last_error(87); RET(0); }
+    ST16(A2, (u16)((g.tm_year - 80) << 9 | (g.tm_mon + 1) << 5 | g.tm_mday));
+    ST16(A3, (u16)(g.tm_hour << 11 | g.tm_min << 5 | g.tm_sec / 2));
+    RET(1);
+}
+SHIM(DosDateTimeToFileTime) {  // (date, time, FILETIME*)
+    u32 d = (u16)A1, t = (u16)A2;
+    struct tm g = { 0 }; g.tm_year = (int)(d >> 9) + 80; g.tm_mon = (int)(d >> 5 & 15) - 1; g.tm_mday = (int)(d & 31);
+    g.tm_hour = (int)(t >> 11); g.tm_min = (int)(t >> 5 & 63); g.tm_sec = (int)(t & 31) * 2;
+    if (g.tm_mon < 0 || g.tm_mon > 11 || !g.tm_mday) { rt_set_last_error(87); RET(0); }
+    ST64(A3, ((u64)timegm(&g) + 11644473600ull) * 10000000ull);
+    RET(1);
+}
 SHIM(SetFileTime) {  // (h, *creation, *access, *write)
     int fd = fd_of(A1); struct stat st; if (fd < 0 || fstat(fd, &st)) { rt_set_last_error(ERR_HANDLE); RET(0); }
     struct timespec t[2] = { st.st_atimespec, st.st_mtimespec };
@@ -769,7 +786,12 @@ SHIM(lstrlenW) { RET(A1 ? wx_wlen(A1) : 0); }
 SHIM(lstrlenA) { RET(A1 ? strlen((const char *)A1) : 0); }
 SHIM(lstrcmpW) { RET((u32)ci_cmp_w(A1, -1, A2, -1, 0)); }
 SHIM(lstrcmpiW) { RET((u32)ci_cmp_w(A1, -1, A2, -1, 1)); }
-SHIM(lstrcmpA) { int r = strcmp((const char *)A1, (const char *)A2); RET((u32)(r < 0 ? -1 : r > 0)); }
+// Windows sorts by letter first and by case only between equal words, lowercase ahead: a < B < b... not ASCII order.
+SHIM(lstrcmpA) {
+    int r = strcasecmp((const char *)A1, (const char *)A2);
+    if (!r) r = -strcmp((const char *)A1, (const char *)A2);
+    RET((u32)(r < 0 ? -1 : r > 0));
+}
 SHIM(lstrcmpiA) { int r = strcasecmp((const char *)A1, (const char *)A2); RET((u32)(r < 0 ? -1 : r > 0)); }
 SHIM(lstrcpyW) { memmove((void *)A1, (void *)A2, 2 * (wx_wlen(A2) + 1)); RET(A1); }
 SHIM(lstrcpyA) { memmove((void *)A1, (void *)A2, strlen((const char *)A2) + 1); RET(A1); }
@@ -1289,7 +1311,7 @@ const Shim shims_kernel32x[] = {
     E(GetWindowsDirectoryW) E(GetWindowsDirectoryA) E(GetSystemWindowsDirectoryW) E(GetSystemWow64DirectoryW) E(GetTempFileNameW)
     E(GetTempFileNameA) E(GetDriveTypeW) E(GetDriveTypeA) E(GetDiskFreeSpaceExW) E(GetDiskFreeSpaceExA) E(GetDiskFreeSpaceW)
     E(GetDiskFreeSpaceA) E(GetVolumeInformationW) E(GetVolumeInformationA) E(GetVolumePathNameW) E(GetVolumeNameForVolumeMountPointW)
-    E(GetVolumePathNamesForVolumeNameW) E(SetFileAttributesW) E(SetFileAttributesA) E(GetFileAttributesExA) E(MoveFileExA) E(MoveFileW)
+    E(GetVolumePathNamesForVolumeNameW) E(SetFileAttributesW) E(SetFileAttributesA) E(GetFileAttributesExA) E(MoveFileExA) E(FileTimeToDosDateTime) E(DosDateTimeToFileTime) E(MoveFileExW) E(MoveFileW)
     E(MoveFileA) E(MoveFileWithProgressW) E(ReplaceFileW) E(ReplaceFileA) E(CopyFileExA) E(CreateDirectoryExW) E(CreateDirectoryExA)
     E(CreateSymbolicLinkW) E(CreateHardLinkW) E(AreFileApisANSI) E(SetFileApisToANSI) E(SetFileApisToOEM) E(CompareFileTime)
     E(SetFileTime) E(LockFile) E(UnlockFile) E(LockFileEx) E(UnlockFileEx) E(PeekNamedPipe)

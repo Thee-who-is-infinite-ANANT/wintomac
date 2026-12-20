@@ -69,12 +69,22 @@ static int utf8_decode(const u8 *s, long n, long *i, u32 *cp) {
     *i += len; *cp = len == 1 && b >= 0x80 ? 0xFFFD : v;
     return len;
 }
+// The ANSI code page is UTF-8 here; a program that names 1252 (Western European) gets real 1252.
+static const u16 cp1252_high[32] = { 0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x8D, 0x17D, 0x8F,
+                                     0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178 };
 SHIM(MultiByteToWideChar) {  // (cp, flags, src, srclen, dst, dstlen)
+    u32 page = (u32)A1;
     const u8 *s = (const u8 *)A3; long n = (long)(i32)A4; u64 dst = AN(5); long cap = (long)(i32)AN(6);
     if (n < 0) n = (long)strlen((const char *)s) + 1;
     long i = 0, o = 0;
     while (i < n) {
-        u32 cp; utf8_decode(s, n, &i, &cp);
+        u32 cp;
+        if (page == 1252 || page == 28591) { cp = s[i++]; if (page == 1252 && cp >= 0x80 && cp < 0xA0) cp = cp1252_high[cp - 0x80]; }
+        else {
+            long start = i;
+            utf8_decode(s, n, &i, &cp);
+            if (cp == 0xFFFD && (A2 & 8) && !(i - start == 3 && s[start] == 0xEF)) { rt_set_last_error(1113); RET(0); }   // MB_ERR_INVALID_CHARS
+        }
         int units = cp >= 0x10000 ? 2 : 1;
         if (cap) {
             if (o + units > cap) { rt_set_last_error(122); RET(0); }  // ERROR_INSUFFICIENT_BUFFER
@@ -86,19 +96,30 @@ SHIM(MultiByteToWideChar) {  // (cp, flags, src, srclen, dst, dstlen)
     RET(o);
 }
 SHIM(WideCharToMultiByte) {  // (cp, flags, src, srclen, dst, dstlen, defchar, useddef)
+    u32 page = (u32)A1;
     u64 s = A3; long n = (long)(i32)A4; u8 *dst = (u8 *)AN(5); long cap = (long)(i32)AN(6);
+    int latin = page == 1252 || page == 28591, used = 0;
+    u8 fallback = latin && AN(7) ? LD8(AN(7)) : '?';
     if (n < 0) { n = 0; while (LD16(s + 2 * n)) n++; n++; }
     long o = 0;
     for (long i = 0; i < n; i++) {
         u32 cp = LD16(s + 2 * i);
         if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < n) { cp = 0x10000 + ((cp - 0xD800) << 10) + (LD16(s + 2 * i + 2) - 0xDC00); i++; }
-        u8 t[4]; int k = cp < 0x80 ? (t[0] = (u8)cp, 1) : cp < 0x800 ? (t[0] = 0xC0 | cp >> 6, t[1] = 0x80 | (cp & 63), 2)
+        u8 t[4]; int k;
+        if (latin) {
+            k = 1;
+            if (cp < 0x100 && !(page == 1252 && cp >= 0x80 && cp < 0xA0 && cp1252_high[cp - 0x80] != cp)) t[0] = (u8)cp;
+            else {
+                int j = 0; while (page == 1252 && j < 32 && cp1252_high[j] != cp) j++;
+                if (page == 1252 && j < 32) t[0] = (u8)(0x80 + j); else { t[0] = fallback; used = 1; }
+            }
+        } else k = cp < 0x80 ? (t[0] = (u8)cp, 1) : cp < 0x800 ? (t[0] = 0xC0 | cp >> 6, t[1] = 0x80 | (cp & 63), 2)
                  : cp < 0x10000 ? (t[0] = 0xE0 | cp >> 12, t[1] = 0x80 | (cp >> 6 & 63), t[2] = 0x80 | (cp & 63), 3)
                  : (t[0] = 0xF0 | cp >> 18, t[1] = 0x80 | (cp >> 12 & 63), t[2] = 0x80 | (cp >> 6 & 63), t[3] = 0x80 | (cp & 63), 4);
         if (cap) { if (o + k > cap) { rt_set_last_error(122); RET(0); } memcpy(dst + o, t, k); }
         o += k;
     }
-    if (AN(8)) ST32(AN(8), 0);
+    if (latin && AN(8)) ST32(AN(8), used); else if (AN(8)) ST32(AN(8), 0);
     RET(o);
 }
 SHIM(IsDBCSLeadByteEx) { RET(0); }
@@ -108,7 +129,9 @@ SHIM(GetCPInfo) { u64 p = A2; memset((void *)p, 0, 20); ST32(p, 4); ST8(p + 4, '
 // ---- environment ------------------------------------------------------------------------
 SHIM(GetEnvironmentVariableW) {  // (name, buf, size)
     char name[256]; size_t i = 0; for (; i + 1 < sizeof name && LD16(A1 + 2 * i); i++) name[i] = (char)LD16(A1 + 2 * i); name[i] = 0;
+    extern char **environ;
     const char *v = getenv(name);
+    for (char **e = environ; !v && *e; e++) if (!strncasecmp(*e, name, strlen(name)) && (*e)[strlen(name)] == '=') v = *e + strlen(name) + 1;
     if (!v) { rt_set_last_error(203); RET(0); }  // ERROR_ENVVAR_NOT_FOUND
     size_t n = strlen(v);
     if (n + 1 > (u32)A3) RET(n + 1);
@@ -284,3 +307,30 @@ const Shim shims_misc[] = {
 #undef E
     { 0, 0, 0 }
 };
+
+// FormatMessage with the program's own template: %1..%99 take optional !printf-spec!, %% %n %. %! %space are
+// literals, %0 ends without a newline. Arguments are 8-byte slots (ARGUMENT_ARRAY, or behind a va_list*).
+char *rt_win_format(const void *fmt, int wide, u64 va, size_t *n);
+static void put(char **out, size_t *len, const char *s, size_t n) {
+    *out = realloc(*out, *len + n + 1); memcpy(*out + *len, s, n); *len += n; (*out)[*len] = 0;
+}
+char *rt_format_message(const char *t, int wide, u64 args) {
+    char *out = calloc(1, 1); size_t len = 0;
+    while (*t) {
+        if (*t != '%') { if (*t == '\n') put(&out, &len, "\r\n", 2); else if (*t != '\r') put(&out, &len, t, 1); t++; continue; }
+        t++;
+        if (*t >= '1' && *t <= '9') {
+            int idx = *t++ - '0';
+            if (*t >= '0' && *t <= '9') idx = idx * 10 + *t++ - '0';
+            char spec[32] = "%s";
+            const char *end = *t == '!' ? strchr(t + 1, '!') : NULL;
+            if (end && end - t - 1 < 30) { snprintf(spec + 1, sizeof spec - 1, "%.*s", (int)(end - t - 1), t + 1); t = end + 1; }
+            u16 wspec[32]; int i = 0; do wspec[i] = (u8)spec[i]; while (spec[i++]);
+            size_t n; char *v = rt_win_format(wide ? (const void *)wspec : (const void *)spec, wide, args + 8ull * (idx - 1), &n);
+            put(&out, &len, v, n); free(v);
+        } else if (*t == '0') break;
+        else if (*t == 'n') { put(&out, &len, "\r\n", 2); t++; }
+        else if (*t) { put(&out, &len, t, 1); t++; }
+    }
+    return out;
+}

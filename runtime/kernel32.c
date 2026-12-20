@@ -53,7 +53,7 @@ static int file_io(u64 h, u64 buf, u32 n, u64 done, u64 ov, int writing) {
     if (r < 0 && errno == EPIPE) { last_error = 232; return 0; }   // ERROR_NO_DATA: the reader closed the pipe
     struct stat st;
     if (!writing && r == 0 && n && !fstat((int)fd, &st) && (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode))) { last_error = 109; return 0; }   // ERROR_BROKEN_PIPE
-    if (r < 0) { last_error = 30; return 0; }   // ERROR_READ_FAULT
+    if (r < 0) { last_error = errno == EBADF ? 5 : writing ? 29 : 30; return 0; }   // access denied, write/read fault   // ERROR_READ_FAULT
     return 1;
 }
 SHIM(WriteFile) { RET(file_io(A1, A2, (u32)A3, A4, AN(5), 1)); }   // (h, buf, n, *written, overlapped)
@@ -377,7 +377,19 @@ SHIM(VirtualFree) {  // (addr, size, type)
 
 SHIM(OutputDebugStringA) { fprintf(stderr, "[guest-debug] %s", (const char *)A1); RET(0); }
 SHIM(OutputDebugStringW) { char b[1024]; wide_to_ascii(A1, b, sizeof b); fprintf(stderr, "[guest-debug] %s", b); RET(0); }
-SHIM(FormatMessageA) { if (A1 & 0x100) RET(0); if ((u32)AN(6)) { snprintf((char *)AN(5), (u32)AN(6), "error %u\r\n", (u32)A3); RET(strlen((char *)AN(5))); } RET(0); }
+char *rt_format_message(const char *t, int wide, u64 args);   // win_misc.c
+SHIM(FormatMessageA) {  // (flags, source, id, lang, buf, size, args)
+    u32 flags = (u32)A1; char *s;
+    if (flags & 0x400) {   // FORMAT_MESSAGE_FROM_STRING
+        u64 args = AN(7) ? (flags & 0x2000 ? AN(7) : LD64(AN(7))) : 0;
+        if (flags & 0x200) s = strdup((const char *)A2);   // IGNORE_INSERTS
+        else s = rt_format_message((const char *)A2, 0, args);
+    } else { s = malloc(64); snprintf(s, 64, "Windows error %u\r\n", (u32)A3); }
+    size_t n = strlen(s), cap = (u32)AN(6);
+    if (flags & 0x100) { ST64(AN(5), (u64)s); RET(n); }   // ALLOCATE_BUFFER: the caller LocalFrees it
+    if (n >= cap) { free(s); rt_set_last_error(122); RET(0); }
+    memcpy((void *)AN(5), s, n + 1); free(s); RET(n);
+}
 static void *lg_alloc(Ctx *c, char tag) {   // LocalAlloc / GlobalAlloc (flags, size): LMEM_ZEROINIT/GMEM_ZEROINIT = 0x40
     void *p = (A1 & 0x40) ? calloc(1, A2 ? A2 : 1) : malloc(A2 ? A2 : 1);
     HTRACE("%c %p %llu %llx\n", tag, p, (unsigned long long)A2, (unsigned long long)LD64(c->r[RSP]));
@@ -401,8 +413,16 @@ SHIM(GetSystemInfo) {  // SYSTEM_INFO (48 bytes)
 }
 SHIM(GetNativeSystemInfo) { sh_GetSystemInfo(c); }
 SHIM(GetVersion) { RET(0x23F00206); }  // 6.2 build 9200 (what Windows reports to unmanifested apps)
+// Windows environment variable names ignore case.
+static const char *env_nocase(const char *name) {
+    extern char **environ;
+    const char *v = getenv(name);
+    size_t n = strlen(name);
+    for (char **e = environ; !v && *e; e++) if (!strncasecmp(*e, name, n) && (*e)[n] == '=') v = *e + n + 1;
+    return v;
+}
 SHIM(GetEnvironmentVariableA) {
-    const char *v = getenv((const char *)A1); if (!v) { last_error = 203; RET(0); }
+    const char *v = env_nocase((const char *)A1); if (!v) { last_error = 203; RET(0); }
     size_t n = strlen(v); if (n + 1 > (u32)A3) RET(n + 1); memcpy((void *)A2, v, n + 1); RET(n);
 }
 static char *cmdline_a(void) {   // "game.exe" arg1 arg2 ... (quoted where needed)

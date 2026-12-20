@@ -101,6 +101,15 @@ static u32 errno_to_win(int e) {
     switch (e) { case ENOENT: return 2; case ENOTDIR: return 3; case EACCES: case EPERM: return 5; case EEXIST: return 80;
                  case ENOSPC: return 112; default: return 31; }
 }
+// Windows tells a missing file (2) from a missing folder on the way to it (3); ENOENT covers both.
+static u32 path_error(const char *path, int e) {
+    if (e != ENOENT) return errno_to_win(e);
+    char dir[2048]; snprintf(dir, sizeof dir, "%s", path);
+    char *slash = strrchr(dir, '/');
+    struct stat st;
+    if (slash && slash != dir) { *slash = 0; if (stat(dir, &st) || !S_ISDIR(st.st_mode)) return 3; }
+    return 2;
+}
 
 static u64 create_file(const char *wpath, u32 access_, u32 disp) {
     u64 pipe = rt_pipe_open(wpath);
@@ -120,10 +129,11 @@ static u64 create_file(const char *wpath, u32 access_, u32 disp) {
         int fd = open(path, O_RDONLY);
         if (fd >= 0) { u64 h = rt_handle_new(H_FILE, fd); rt_handle_own_fd(h); return h; }
     }
+    int existed = stat(path, &st) == 0;
     int fd = open(path, fl | O_CLOEXEC, 0644);
     if (rt_trace_enabled()) rt_log("CreateFile(%s -> %s) = %d", wpath, path, fd);
-    if (fd < 0) { rt_set_last_error(errno_to_win(errno)); return (u64)-1; }
-    rt_set_last_error(0);
+    if (fd < 0) { rt_set_last_error(path_error(path, errno)); return (u64)-1; }
+    rt_set_last_error(existed && (disp == CREATE_ALWAYS || disp == OPEN_ALWAYS) ? 183 : 0);   // ERROR_ALREADY_EXISTS, with success
     u64 h = rt_handle_new(H_FILE, fd);
     rt_handle_own_fd(h);
     return h;
@@ -156,14 +166,14 @@ SHIM(SetEndOfFile) { int fd = fd_of(A1); if (fd < 0) RET(0); off_t p = lseek(fd,
 static u64 attrs_for(const char *wpath) {
     char path[2048]; rt_host_path(wpath, path, sizeof path);
     struct stat st;
-    if (stat(path, &st)) { rt_set_last_error(2); return 0xFFFFFFFF; }
+    if (stat(path, &st)) { rt_set_last_error(path_error(path, errno)); return 0xFFFFFFFF; }
     return S_ISDIR(st.st_mode) ? 0x10 : 0x80;  // FILE_ATTRIBUTE_DIRECTORY / NORMAL
 }
 SHIM(GetFileAttributesA) { RET(attrs_for((const char *)A1)); }
 SHIM(GetFileAttributesW) { char p[2048]; wide_to_utf8(A1, p, sizeof p); RET(attrs_for(p)); }
 SHIM(GetFileAttributesExW) {  // (path, level, WIN32_FILE_ATTRIBUTE_DATA*)
     char p[2048], path[2048]; wide_to_utf8(A1, p, sizeof p); rt_host_path(p, path, sizeof path);
-    struct stat st; if (stat(path, &st)) { rt_set_last_error(2); RET(0); }
+    struct stat st; if (stat(path, &st)) { rt_set_last_error(path_error(path, errno)); RET(0); }
     u64 d = A3; memset((void *)d, 0, 36);
     ST32(d, S_ISDIR(st.st_mode) ? 0x10 : 0x80);
     u64 ft = ((u64)st.st_mtime + 11644473600ull) * 10000000ull;
@@ -171,15 +181,22 @@ SHIM(GetFileAttributesExW) {  // (path, level, WIN32_FILE_ATTRIBUTE_DATA*)
     ST32(d + 28, (u32)((u64)st.st_size >> 32)); ST32(d + 32, (u32)st.st_size);
     RET(1);
 }
-static int mkdir_win(const char *wpath) { char path[2048]; rt_host_path(wpath, path, sizeof path); if (mkdir(path, 0755) && errno != EEXIST) { rt_set_last_error(errno_to_win(errno)); return 0; } if (errno == EEXIST) rt_set_last_error(183); return 1; }
+static int mkdir_win(const char *wpath) {
+    char path[2048]; rt_host_path(wpath, path, sizeof path);
+    if (!mkdir(path, 0755)) return 1;
+    rt_set_last_error(errno == EEXIST ? 183 : path_error(path, errno));
+    return 0;
+}
 SHIM(CreateDirectoryA) { RET(mkdir_win((const char *)A1)); }
 SHIM(CreateDirectoryW) { char p[2048]; wide_to_utf8(A1, p, sizeof p); RET(mkdir_win(p)); }
-SHIM(DeleteFileW) { char p[2048], path[2048]; wide_to_utf8(A1, p, sizeof p); rt_host_path(p, path, sizeof path); RET(unlink(path) == 0); }
-SHIM(DeleteFileA) { char path[2048]; rt_host_path((const char *)A1, path, sizeof path); RET(unlink(path) == 0); }
-SHIM(MoveFileExW) {
-    char a[2048], b[2048], pa[2048], pb[2048]; wide_to_utf8(A1, a, sizeof a); wide_to_utf8(A2, b, sizeof b);
-    rt_host_path(a, pa, sizeof pa); rt_host_path(b, pb, sizeof pb); RET(rename(pa, pb) == 0);
+static int delete_win(const char *wpath) {
+    char path[2048]; rt_host_path(wpath, path, sizeof path);
+    if (!unlink(path)) return 1;
+    rt_set_last_error(path_error(path, errno));
+    return 0;
 }
+SHIM(DeleteFileW) { char p[2048]; wide_to_utf8(A1, p, sizeof p); RET(delete_win(p)); }
+SHIM(DeleteFileA) { RET(delete_win((const char *)A1)); }
 const char *rt_win_cwd(void);   // kernel32x.c: tracks SetCurrentDirectory
 SHIM(GetCurrentDirectoryW) {  // the Windows-side current directory (C:\ = program root until SetCurrentDirectory)
     const char *p = rt_win_cwd(); char w[2048]; size_t n = strlen(p);
@@ -311,6 +328,11 @@ SHIM(FileTimeToSystemTime) {
 }
 SHIM(SystemTimeToFileTime) {
     u16 v[8]; memcpy(v, (void *)A1, 16);
+    static const u8 days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    int leap = !(v[0] % 4) && (v[0] % 100 || !(v[0] % 400));
+    if (v[0] < 1601 || v[1] < 1 || v[1] > 12 || v[3] < 1 || v[3] > days[v[1] - 1] + (v[1] == 2 && leap) || v[4] > 23 || v[5] > 59 || v[6] > 59 || v[7] > 999) {
+        rt_set_last_error(87); RET(0);
+    }
     struct tm g = { 0 }; g.tm_year = v[0] - 1900; g.tm_mon = v[1] - 1; g.tm_mday = v[3]; g.tm_hour = v[4]; g.tm_min = v[5]; g.tm_sec = v[6];
     time_t t = timegm(&g); ST64(A2, ft_from(t) + (u64)v[7] * 10000ull); RET(1);
 }
@@ -374,7 +396,7 @@ const Shim shims_files[] = {
 #define E(n) { NULL, #n, sh_##n }
     E(CreateFileA), E(CreateFileW), E(CreateFile2), E(CopyFile2), E(SetFilePointerEx), E(SetFilePointer), E(GetFileSizeEx), E(GetFileSize),
     E(FlushFileBuffers), E(SetEndOfFile), E(GetFileAttributesA), E(GetFileAttributesW), E(GetFileAttributesExW),
-    E(CreateDirectoryA), E(CreateDirectoryW), E(DeleteFileW), E(DeleteFileA), E(MoveFileExW), E(GetCurrentDirectoryW),
+    E(CreateDirectoryA), E(CreateDirectoryW), E(DeleteFileW), E(DeleteFileA), E(GetCurrentDirectoryW),
     E(GetTempPathW), { NULL, "fopen", sh_fopen_win }, E(_wfopen), E(_fdopen), E(_filelengthi64), E(_fstat64), E(_lseeki64),
     E(_open), E(_close),
 #undef E
