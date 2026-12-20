@@ -190,6 +190,34 @@ def ordinal_names(src_dir):
     return o
 
 
+# ---------------------------------------------------------------------------------------------- build-time report
+def missing_imports(paths, runtime=None):
+    """{dll: [name]} imported by these PE files that neither a runtime shim nor one of the files provides."""
+    runtime = runtime or os.path.join(ROOT, "runtime")
+    shim_any, shim_dll = set(), set()
+    for ents in parse_shims(runtime).values():
+        for dll, nm in ents:
+            if dll:
+                shim_dll.add((dll.lower(), nm))
+            else:
+                shim_any.add(nm)
+    ords = ordinal_names(runtime)
+    pes = {p: parse_pe(p) for p in paths}
+    providers = {os.path.basename(p).lower(): i["exports"] for p, i in pes.items() if i["is_dll"]}
+    out = collections.defaultdict(set)
+    for info in pes.values():
+        for dll, name, ordinal, _delay in info["imports"]:
+            dl = dll.lower()
+            if name is None:
+                if f"#{ordinal}" in providers.get(dl, ()):
+                    continue
+                name = next((v for (pre, n), v in ords.items() if n == ordinal and dl.startswith(pre)), f"#{ordinal}")
+            if name in providers.get(dl, ()) or name in shim_any or (dl, name) in shim_dll:
+                continue
+            out[dl].add(name)
+    return {d: sorted(n) for d, n in sorted(out.items())}
+
+
 # ---------------------------------------------------------------------------------------------- report
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

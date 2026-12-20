@@ -83,11 +83,12 @@ static inline int is_thunk(u64 t) { return t >= thunk_base && t < thunk_base + 1
 static __thread int cur_thunk;
 __thread Ctx *rt_cur_ctx;
 static void missing_import(Ctx *c);
+static void soft_zero(Ctx *c), soft_hresult(Ctx *c), soft_error(Ctx *c);
 // Every import call lands here. macOS thread-locals cost a call each, so they are only written when needed.
 static void call_thunk(Ctx *c, u64 t) {
     int i = (int)((t - thunk_base) / 16);
     ShimFn fn = thunk_fn[i];
-    if (__builtin_expect(fn == missing_import, 0)) cur_thunk = i;
+    if (__builtin_expect(fn == missing_import || fn == soft_zero || fn == soft_hresult || fn == soft_error, 0)) cur_thunk = i;
     if (__builtin_expect(rt_cur_ctx != c, 0)) rt_cur_ctx = c;
     if (__builtin_expect(trace > 0, 0)) rt_log("-> %s(%llx, %llx, %llx, %llx)", thunk_name[i],
         (unsigned long long)c->r[RCX], (unsigned long long)c->r[RDX], (unsigned long long)c->r[R8], (unsigned long long)c->r[R9]);
@@ -250,6 +251,36 @@ static void missing_import(Ctx *c) {
     rt_log("called import with no shim: %s (ret addr %llx)", thunk_name[cur_thunk], (unsigned long long)LD64(c->r[RSP]));
     dump_ctx(c);
     exit(74);
+}
+
+// Optional features (networking, certificates, theming, crash reporting) have no shim for some calls. Rather than
+// stopping the program, those report failure the way their DLL does, and the program carries on without the feature.
+// Everything else still stops: a made-up answer from a core call would fail later and far from the cause.
+// WINTOMAC_MISSING=abort stops on any missing call; =soft makes every missing call return 0 (for exploring).
+static void soft_fail(Ctx *c, u64 ret, const char *how) {
+    static u8 told[THUNK_SLOTS];
+    if (!told[cur_thunk]) { told[cur_thunk] = 1; rt_log("no shim: %s (%s; further calls are not logged)", thunk_name[cur_thunk], how); }
+    rt_set_last_error(120);   // ERROR_CALL_NOT_IMPLEMENTED
+    c->r[RAX] = ret;
+}
+static void soft_zero(Ctx *c) { soft_fail(c, 0, "returns 0"); }
+static void soft_hresult(Ctx *c) { soft_fail(c, 0x80004001u, "returns E_NOTIMPL"); }
+static void soft_error(Ctx *c) { soft_fail(c, 50, "returns ERROR_NOT_SUPPORTED"); }
+
+static ShimFn missing_handler(const char *dll) {
+    static const struct { const char *dll; ShimFn fn; } optional[] = {
+        { "winhttp", soft_zero }, { "wininet", soft_zero }, { "crypt32", soft_zero }, { "wintrust", soft_zero },
+        { "dbghelp", soft_zero }, { "version", soft_zero }, { "urlmon", soft_hresult }, { "dwmapi", soft_hresult },
+        { "uxtheme", soft_hresult }, { "shcore", soft_hresult }, { "wer", soft_hresult },
+        { "iphlpapi", soft_error }, { "powrprof", soft_error },
+    };
+    const char *mode = getenv("WINTOMAC_MISSING");
+    if (mode && !strcmp(mode, "abort")) return missing_import;
+    for (size_t i = 0; i < sizeof optional / sizeof *optional; i++) {
+        size_t n = strlen(optional[i].dll);
+        if (!strncasecmp(dll, optional[i].dll, n) && (!dll[n] || !strcasecmp(dll + n, ".dll"))) return optional[i].fn;
+    }
+    return mode && !strcmp(mode, "soft") ? soft_zero : missing_import;
 }
 
 extern const Shim shims_extra[];
@@ -477,7 +508,7 @@ static void bind_imports(Module *m) {
         if (!target) {
             const char *nm = im->name ? im->name : ordinal_name(im->dll, im->ordinal);
             ShimFn fn = nm ? find_shim(im->dll, nm) : NULL;
-            if (!fn) { fn = missing_import; missing++; if (getenv("WINTOMAC_VERBOSE")) rt_log("no shim: %s!%s", im->dll, im->name ? im->name : "(ordinal)"); }
+            if (!fn) { fn = missing_handler(im->dll); missing++; if (getenv("WINTOMAC_VERBOSE")) rt_log("no shim: %s!%s", im->dll, im->name ? im->name : "(ordinal)"); }
             pthread_mutex_lock(&thunk_lock);
             thunk_fn[nthunks] = fn; thunk_name[nthunks] = im->name ? im->name : "(ordinal)";
             target = thunk_base + 16ull * nthunks++;

@@ -140,6 +140,20 @@ def _lift_parallel(progs, chunks, files, out, jobs, bar=None):
     return unsupported
 
 
+def _missing_imports(images):
+    """The imports the runtime can't serve, so they are known at build time rather than in the middle of a game."""
+    tools = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")
+    sys.path.append(tools)
+    try:
+        import api_coverage
+        return api_coverage.missing_imports(images)
+    except Exception as e:      # a report must never fail the build
+        print(f"[recomp] missing-import report unavailable: {e}", file=sys.stderr)
+        return {}
+    finally:
+        sys.path.remove(tools)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="recomp")
     ap.add_argument("images", nargs="+", help="the .exe, then any .dll files to recompile with it")
@@ -347,6 +361,7 @@ def main(argv=None):
         "decode_problems": {hex(fn.addr): fn.bad for fn, _ in all_funcs if fn.bad},
         "seconds": round(time.time() - t0, 2),
         "sources": files,
+        "missing_imports": _missing_imports(a.images),
     }
     json.dump(report, open(os.path.join(a.out, "report.json"), "w"), indent=2)
     for p, path, prog in zip(pes, a.images, progs):
@@ -354,6 +369,13 @@ def main(argv=None):
         print(f"[recomp] {os.path.basename(path)}: {len(prog.functions)} functions at {p.image_base:#x}{moved}, {len(p.imports)} imports")
     print(f"[recomp] total {len(all_funcs)} functions, {ninsn} instructions, {report['jump_tables']} jump tables, "
           f"{report['eh_functions']} EH frames, {report['resume_labels']} resume labels in {report['seconds']}s")
+    if report["missing_imports"]:
+        n = sum(len(v) for v in report["missing_imports"].values())
+        print(f"[recomp] {n} imported Windows calls have no shim yet (the program stops, or does without, if it "
+              f"calls one):", file=sys.stderr)
+        for dll, names in report["missing_imports"].items():
+            more = f" and {len(names) - 8} more (see report.json)" if len(names) > 8 else ""
+            print(f"[recomp]   {dll}: {', '.join(names[:8])}{more}", file=sys.stderr)
     if unsupported:
         top = ", ".join(f"{k}x{v}" for k, v in list(report["unsupported_mnemonics"].items())[:15])
         print(f"[recomp] unsupported (falls back to trap): {top}", file=sys.stderr)

@@ -1,0 +1,44 @@
+-- printf
+16 [0000000000001234]
+27 [-5 7 1099511627776 9 11 -12]
+14 [wide|other|x|y]
+34 [0xff 010 0XFF +3  3 -0042 7    | |]
+62 [1.234568e+04 1.234e-05 1E+20 3.14 1.00000 0x1.0000000000000p+0]
+21 [abc xy      1 2     |]
+19 [inf -INF 2.67 0 2 2]
+12 [4464 4464 z%]
+-1 [abcd]
+7 [abc]
+8 5
+-- scanf
+4 [key] [value] 42 42 20
+4 350 -0.25 63 Z 18
+2 123 678
+-1 0 1
+2 [wide] 99
+-- numbers
+2147483647 1
+4294967295 31 -8
+1.500 1.000 16.000 12
+ffffff01 -255 e13wu1og
+-9000000000 18446744073709551615
+-- strings
+<a><b><c>
+0 0 0
+MIXED mixed
+C:|\games\data\|level.one|.dat
+D:\x\y\file.txt
+ypoc ypoc No such file or directory
+9 multibyte
+4 back
+-- ctype and locale
+1 0 1 1
+Q q
+1 1 65
+C .
+-- time and sorting
+1971-01-01 00:00:00 001 Fri Jan Friday January AM 71 %
+31536000 Fri Jan 1 00:00:00 1971
+1 2 5 5 9 found=4
+41 18467 6334
+[exit=0]

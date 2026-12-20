@@ -1,5 +1,6 @@
 // UCRT (api-ms-win-crt-*, ucrtbase) + legacy msvcrt shims.
 // Matched by function name only (dll == NULL) because the api-set DLL names vary.
+#include <errno.h>
 #include <ctype.h>
 #include <pthread.h>
 #include <strings.h>
@@ -91,6 +92,7 @@ static char *win_format(const void *fmtp, int wide, u64 va, size_t *outlen) {
         }
         case 'e': case 'E': case 'f': case 'F': case 'g': case 'G': case 'a': case 'A': {
             u64 bits = NEXT(); double d; memcpy(&d, &bits, 8);
+            if ((conv == 'a' || conv == 'A') && !memchr(spec, '.', (size_t)sp)) { memcpy(spec + sp, ".13", 3); sp += 3; }  // MSVC's default
             spec[sp++] = (char)conv; spec[sp] = 0;
             n = snprintf(tmp, sizeof tmp, spec, d);
             break;
@@ -162,6 +164,9 @@ SHIM(__stdio_common_vsprintf) {  // (options, buf, count, fmt, locale, va_list)
     if (!buf || !cnt) { free(s); RET(n); }
     int standard = (opts & 2) != 0;  // _CRT_INTERNAL_PRINTF_STANDARD_SNPRINTF_BEHAVIOR
     if (n < cnt) { memcpy(buf, s, n + 1); free(s); RET(n); }
+    if (opts & 1) {                  // _CRT_INTERNAL_PRINTF_LEGACY_VSPRINTF_NULL_TERMINATION (_snprintf): fill, no NUL
+        memcpy(buf, s, cnt); free(s); RET(n == cnt ? n : (u64)-1);
+    }
     memcpy(buf, s, cnt - 1); buf[cnt - 1] = 0; free(s);
     RET(standard ? n : (u64)-1);
 }
@@ -284,8 +289,21 @@ SHIM(strchr) { RET(strchr((char *)A1, (int)A2)); }
 SHIM(strrchr) { RET(strrchr((char *)A1, (int)A2)); }
 SHIM(strstr) { RET(strstr((char *)A1, (char *)A2)); }
 SHIM(_strdup) { RET(strdup((char *)A1)); }
-SHIM(strtol) { RET((u32)(i32)strtol((char *)A1, (char **)A2, (int)A3)); }
-SHIM(strtoul) { RET((u32)strtoul((char *)A1, (char **)A2, (int)A3)); }
+// Windows' long is 32 bits: out-of-range values clamp and set ERANGE (34), which the host's 64-bit long would not.
+extern __thread int rt_crt_errno;
+SHIM(strtol) {
+    long long v = strtoll((char *)A1, (char **)A2, (int)A3);
+    if (v > 0x7fffffffll || v < -0x80000000ll) { v = v > 0 ? 0x7fffffffll : -0x80000000ll; rt_crt_errno = 34; }
+    RET((u32)(i32)v);
+}
+SHIM(strtoul) {
+    const char *s = (char *)A1; while (isspace((u8)*s)) s++;
+    int neg = *s == '-';
+    errno = 0;
+    unsigned long long v = strtoull((char *)A1, (char **)A2, (int)A3), mag = neg ? 0 - v : v;
+    if (errno == ERANGE || mag > 0xffffffffull) { v = 0xffffffffu; rt_crt_errno = 34; }
+    RET((u32)v);
+}
 SHIM(_strtoi64) { RET(strtoll((char *)A1, (char **)A2, (int)A3)); }
 SHIM(_strtoui64) { RET(strtoull((char *)A1, (char **)A2, (int)A3)); }
 SHIM(atoi) { RET((u32)atoi((char *)A1)); }
@@ -309,8 +327,10 @@ MATH2F(atan2f) MATH2F(powf) MATH2F(fmodf)
 SHIM(abs) { RET((u32)abs((int)A1)); }
 SHIM(labs) { RET((u32)abs((int)A1)); }
 SHIM(llabs) { RET(llabs((long long)A1)); }
-SHIM(rand) { RET((u32)(rand() & 0x7fff)); }   // Windows RAND_MAX is 0x7fff
-SHIM(srand) { srand((unsigned)A1); RET(0); }
+// Windows' rand(), bit for bit (games rebuild maps and replays from a seed); the state is per thread, seeded with 1.
+static __thread u32 msvc_seed = 1;
+SHIM(rand) { msvc_seed = msvc_seed * 214013u + 2531011u; RET((msvc_seed >> 16) & 0x7fff); }
+SHIM(srand) { msvc_seed = (u32)A1; RET(0); }
 
 // ---- qsort / bsearch with guest comparators ----------------------------------------
 typedef struct { Ctx *c; u64 fn; } GuestCmp;
