@@ -24,6 +24,7 @@
 
 extern __thread int rt_crt_errno;
 FILE *rt_host_file(u64 p);
+int rt_crt_getc(FILE *f);
 char *rt_win_format(const void *fmt, int wide, u64 va, size_t *n);
 int rt_win_sscanf(const char *buf, const char *fmt, u64 va);
 #define SETERR(e) (rt_crt_errno = (e))
@@ -566,12 +567,15 @@ SHIM(_locking) { RET(0); }
 SHIM(_umask) { RET((u32)umask(0) & 0x180); }
 SHIM(_getpid) { RET((u32)getpid()); }
 SHIM(_open_osfhandle) { intptr_t fd; if (rt_handle_get(A1, H_FILE, &fd)) { rt_handle_disown_fd(A1); RET((u32)fd); } SETERR(W_EBADF); RET((u32)-1); }
+void rt_crt_opened(FILE *f, const char *mode);
+int rt_crt_getc(FILE *f);
 static FILE *open_file(const char *win, const char *mode) {
     char host[4096], m[16]; rt_host_path(win, host, sizeof host);
     size_t k = 0; for (const char *p = mode; *p && k + 1 < sizeof m; p++) if (strchr("rwa+bx", *p)) m[k++] = *p;   // drop t, c, n, S, R, T, D, ccs=
     m[k] = 0;
     FILE *f = fopen(host, m);
     if (!f) SETERR(map_errno(errno));
+    rt_crt_opened(f, mode);
     return f;
 }
 SHIM(fopen_s) { FILE *f = open_file((const char *)A2, (const char *)A3); ST64(A1, (u64)f); RET(f ? 0 : (u64)rt_crt_errno); }   // (FILE**, path, mode)
@@ -585,6 +589,7 @@ static u64 reopen(const char *win, const char *mode, u64 stream) {
     if (win) { char host[4096]; rt_host_path(win, host, sizeof host); r = freopen(host, m, hf); }
     else r = freopen(NULL, m, hf);
     if (!r) { SETERR(map_errno(errno)); return 0; }
+    rt_crt_opened(r, mode);
     return r == hf ? stream : (u64)r;
 }
 SHIM(freopen) { RET(reopen((const char *)A1, (const char *)A2, A3)); }   // (path, mode, stream)
@@ -601,7 +606,7 @@ SHIM(putwchar) { RET(put_wc((u16)A1, stdout) ? 0xFFFF : (u16)A1); }
 SHIM(fgetws) {  // (buf, n, FILE*): reads a line of UTF-8 and widens it
     FILE *f = rt_host_file(A3); int n = (int)A2; if (n <= 0) RET(0);
     char *tmp = malloc((size_t)n * 4 + 4); int k = 0, ch;
-    while (k < n * 4 && (ch = fgetc(f)) != EOF) { tmp[k++] = (char)ch; if (ch == '\n') break; }
+    while (k < n * 4 && (ch = rt_crt_getc(f)) != EOF) { tmp[k++] = (char)ch; if (ch == '\n') break; }
     if (!k) { free(tmp); RET(0); }
     tmp[k] = 0; wx_u2w(tmp, A1, (size_t)n); free(tmp); RET(A1);
 }
@@ -665,7 +670,7 @@ SHIM(_fread_nolock) { RET(fread((void *)A1, A2, A3, rt_host_file(A4))); }
 SHIM(_fwrite_nolock) { RET(fwrite((void *)A1, A2, A3, rt_host_file(A4))); }
 SHIM(_fflush_nolock) { RET(fflush(rt_host_file(A1))); }
 SHIM(_fclose_nolock) { RET(fclose(rt_host_file(A1))); }
-SHIM(_getc_nolock) { RET((u32)getc(rt_host_file(A1))); }
+SHIM(_getc_nolock) { RET((u32)rt_crt_getc(rt_host_file(A1))); }
 SHIM(_putc_nolock) { RET((u32)putc((int)A1, rt_host_file(A2))); }
 SHIM(_ungetc_nolock) { RET((u32)ungetc((int)A1, rt_host_file(A2))); }
 SHIM(_fcloseall) { RET(0); }

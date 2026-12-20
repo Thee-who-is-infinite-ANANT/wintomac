@@ -1,0 +1,8 @@
+bc1 sample 1 texel 1.00 0.00 0.00 1.00
+bc3 sample 1 texel 0.00 1.00 0.00 0.50
+bc4 sample 1 texel 1.00 0.00 0.00 1.00
+bc5 sample 1 texel 1.00 0.00 0.00 1.00
+bc7 sample 1 texel 1.00 1.00 1.00 1.00
+msaa4 1 resolved ff6633ff
+empty occlusion 0
+[exit=0]

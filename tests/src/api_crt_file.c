@@ -34,6 +34,13 @@ int main(void) {
     fd = _open("cf/n.txt", _O_WRONLY | _O_CREAT | _O_BINARY, _S_IREAD | _S_IWRITE); R(_write(fd, "1\n2", 3)); _close(fd); dump("cf/n.txt");
     struct _finddata_t fi; intptr_t h = _findfirst("cf/*.txt", &fi); int count = 0; if (h != -1) { do count++; while (!_findnext(h, &fi)); _findclose(h); } printf("found %d\n", count);
     R(_findfirst("cf/*.none", &fi));
+    f = fopen("cf/crlf.txt", "wb"); fputs("one\r\ntwo\r\n\rthree\r\n", f); fclose(f);
+    f = fopen("cf/crlf.txt", "r");
+    while (fgets(buf, sizeof buf, f)) printf("text line %d:%d\n", (int)strlen(buf), buf[0]);
+    R(fseek(f, 0, SEEK_SET)); R((int)fread(buf, 1, sizeof buf, f));
+    R(fseek(f, 0, SEEK_SET)); { int ch, count = 0, cr = 0; while ((ch = fgetc(f)) != EOF) { count++; cr += ch == '\r'; } printf("chars %d cr %d\n", count, cr); }
+    R(fseek(f, 0, SEEK_SET)); fgets(buf, sizeof buf, f); R(ftell(f)); R((int)fread(buf, 1, 4, f)); printf("after %.3s\n", buf); fclose(f);
+    f = fopen("cf/crlf.txt", "rb"); R((int)fread(buf, 1, sizeof buf, f)); fclose(f); remove("cf/crlf.txt");
     R(rename("cf/n.txt", "cf/t.txt")); R(rename("cf/n.txt", "cf/m.txt"));
     R(remove("cf/m.txt")); R(remove("cf/m.txt")); remove("cf/t.txt"); _rmdir("cf");
     R(fopen("cf/x", "r") == NULL);

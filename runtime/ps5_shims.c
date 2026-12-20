@@ -47,7 +47,7 @@ SHIM(_jn) { RETD(jn((int)A1, D(1))); }
 SHIM(_y0) { RETD(y0(D(0))); }
 SHIM(_y1) { RETD(y1(D(0))); }
 SHIM(_yn) { RETD(yn((int)A1, D(1))); }
-SHIM(_fgetc_nolock) { RET((u32)fgetc(rt_host_file(A1))); }
+SHIM(_fgetc_nolock) { extern int rt_crt_getc(FILE *f); RET((u32)rt_crt_getc(rt_host_file(A1))); }
 SHIM(_fputc_nolock) { RET((u32)fputc((int)A1, rt_host_file(A2))); }
 SHIM(_wfdopen) { char m[16]; wx_w2u(A2, m, sizeof m); RET(fdopen((int)A1, m)); }
 // wctype(name) -> UCRT ctype mask (_UPPER 1 _LOWER 2 _DIGIT 4 _SPACE 8 _PUNCT 16 _CONTROL 32 _BLANK 64 _HEX 128

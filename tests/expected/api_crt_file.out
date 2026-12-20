@@ -29,6 +29,18 @@ _write(fd, "1\n2", 3) -> 3, 0
 bytes: 31 0a 32
 found 2
 _findfirst("cf/*.none", &fi) -> -1, 2
+text line 4:111
+text line 4:116
+text line 7:13
+fseek(f, 0, SEEK_SET) -> 0, 0
+(int)fread(buf, 1, sizeof buf, f) -> 15, 0
+fseek(f, 0, SEEK_SET) -> 0, 0
+chars 15 cr 1
+fseek(f, 0, SEEK_SET) -> 0, 0
+ftell(f) -> 5, 0
+(int)fread(buf, 1, 4, f) -> 4, 0
+after two
+(int)fread(buf, 1, sizeof buf, f) -> 18, 0
 rename("cf/n.txt", "cf/t.txt") -> -1, 17
 rename("cf/n.txt", "cf/m.txt") -> 0, 0
 remove("cf/m.txt") -> 0, 0

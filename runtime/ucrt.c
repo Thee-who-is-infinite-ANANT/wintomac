@@ -246,10 +246,60 @@ SHIM(putchar) { RET(putchar((int)A1)); }
 SHIM(fputs) { RET(fputs((const char *)A1, rt_host_file(A2))); }
 SHIM(fputc) { RET(fputc((int)A1, rt_host_file(A2))); }
 SHIM(fwrite) { RET(fwrite((void *)A1, A2, A3, rt_host_file(A4))); }
-SHIM(fread) { RET(fread((void *)A1, A2, A3, rt_host_file(A4))); }
+// ---- text mode: on reading, Windows turns CR LF into LF ---------------------------------------------------------
+// Only reads are translated, so file positions stay exact; writes keep a bare LF.
+#define MAX_TEXT 512
+static FILE *text_files[MAX_TEXT];
+static pthread_mutex_t text_lock = PTHREAD_MUTEX_INITIALIZER;
+static void set_text(FILE *f, int text) {
+    pthread_mutex_lock(&text_lock);
+    int at = -1, free_at = -1;
+    for (int i = 0; i < MAX_TEXT; i++) { if (text_files[i] == f) at = i; else if (!text_files[i] && free_at < 0) free_at = i; }
+    if (at >= 0) text_files[at] = text ? f : NULL;
+    else if (text && free_at >= 0) text_files[free_at] = f;
+    pthread_mutex_unlock(&text_lock);
+}
+static int is_text(FILE *f) {
+    int r = 0;
+    pthread_mutex_lock(&text_lock);
+    for (int i = 0; i < MAX_TEXT && !r; i++) r = text_files[i] == f;
+    pthread_mutex_unlock(&text_lock);
+    return r;
+}
+void rt_crt_opened(FILE *f, const char *mode) { if (f) set_text(f, !strchr(mode, 'b') && (strchr(mode, 'r') || strchr(mode, '+'))); }
+static int text_getc(FILE *f) {
+    int ch = getc(f);
+    if (ch != '\r') return ch;
+    int next = getc(f);
+    if (next == '\n') return next;
+    if (next != EOF) ungetc(next, f);
+    return ch;
+}
+static size_t text_read(u8 *buf, size_t n, FILE *f) {
+    size_t got = 0;
+    while (got < n) {
+        size_t r = fread(buf + got, 1, n - got, f), end = got + r;
+        if (!r) break;
+        for (size_t i = got; i < end; i++) {
+            if (buf[i] == '\r') {
+                int next = i + 1 < end ? buf[i + 1] : getc(f);
+                if (i + 1 >= end && next != EOF) ungetc(next, f);
+                if (next == '\n') continue;
+            }
+            buf[got++] = buf[i];
+        }
+    }
+    return got;
+}
+int rt_crt_getc(FILE *f) { return is_text(f) ? text_getc(f) : getc(f); }
+SHIM(fread) {
+    FILE *f = rt_host_file(A4);
+    if (A2 && A3 && is_text(f)) RET(text_read((u8 *)A1, A2 * A3, f) / A2);
+    RET(fread((void *)A1, A2, A3, f));
+}
 SHIM(fflush) { RET(fflush(rt_host_file(A1))); }
 SHIM(setvbuf) { RET(setvbuf(rt_host_file(A1), (char *)A2, (int)A3 == 0 ? _IOFBF : (int)A3 == 4 ? _IONBF : _IOLBF, A4)); }
-SHIM(fclose) { RET(fclose(rt_host_file(A1))); }
+SHIM(fclose) { FILE *f = rt_host_file(A1); set_text(f, 0); RET(fclose(f)); }
 extern __thread int rt_crt_errno;
 u64 rt_crt_fail(int host_errno) {   // sets the program's errno (Windows numbering) and returns -1
     switch (host_errno) {
@@ -270,8 +320,14 @@ SHIM(fseek) { int r = fseek(rt_host_file(A1), (long)(i32)A2, (int)A3); if (r) rt
 SHIM(_fseeki64) { int r = fseeko(rt_host_file(A1), (off_t)A2, (int)A3); if (r) rt_crt_fail(errno); RET(r); }
 SHIM(ftell) { RET((u32)ftell(rt_host_file(A1))); }
 SHIM(_ftelli64) { RET(ftello(rt_host_file(A1))); }
-SHIM(fgets) { RET(fgets((char *)A1, (int)A2, rt_host_file(A3))); }
-SHIM(fgetc) { RET((u32)fgetc(rt_host_file(A1))); }
+SHIM(fgets) {
+    FILE *f = rt_host_file(A3); char *out = (char *)A1; int n = (int)A2, k = 0, ch;
+    if (n <= 1 || !is_text(f)) RET(fgets(out, n, f));
+    while (k < n - 1 && (ch = text_getc(f)) != EOF) { out[k++] = (char)ch; if (ch == '\n') break; }
+    if (!k) RET(0);
+    out[k] = 0; RET(out);
+}
+SHIM(fgetc) { RET((u32)rt_crt_getc(rt_host_file(A1))); }
 SHIM(feof) { RET(feof(rt_host_file(A1))); }
 SHIM(ferror) { RET(ferror(rt_host_file(A1))); }
 SHIM(_fileno) { RET(fileno(rt_host_file(A1))); }
@@ -509,7 +565,15 @@ SHIM(_wassert) { fprintf(stderr, "Assertion failed (wide) line %u\n", (u32)A3); 
 SHIM(strerror) { RET(strerror((int)A1)); }
 SHIM(_read) { RET((u32)read((int)A1, (void *)A2, (u32)A3)); }
 SHIM(_write) { RET((u32)write((int)A1, (void *)A2, (u32)A3)); }
-SHIM(_setmode) { RET(0x4000); }
+SHIM(_setmode) {  // (fd, _O_TEXT 0x4000 | _O_BINARY 0x8000) -> the previous mode
+    int previous = 0x8000;
+    FILE *found = NULL;
+    pthread_mutex_lock(&text_lock);
+    for (int i = 0; i < MAX_TEXT; i++) if (text_files[i] && fileno(text_files[i]) == (int)A1) { found = text_files[i]; previous = 0x4000; }
+    pthread_mutex_unlock(&text_lock);
+    if (found && (u32)A2 == 0x8000) set_text(found, 0);
+    RET((int)A1 < 3 ? 0x4000 : previous);
+}
 SHIM(rand_s) { ST32(A1, arc4random()); RET(0); }
 void rt_setjmp(Ctx *c, u64 buf);
 void rt_longjmp(Ctx *c, u64 buf, u32 value);

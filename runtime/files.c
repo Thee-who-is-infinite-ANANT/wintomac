@@ -211,10 +211,12 @@ SHIM(GetTempPathW) {
 }
 
 // ---- msvcrt FILE* on translated paths -------------------------------------------------
-SHIM(fopen_win) { char path[2048]; rt_host_path((const char *)A1, path, sizeof path); RET(fopen(path, (const char *)A2)); }
+void rt_crt_opened(FILE *f, const char *mode);
+SHIM(fopen_win) { char path[2048]; rt_host_path((const char *)A1, path, sizeof path);
+    FILE *f = fopen(path, (const char *)A2); rt_crt_opened(f, (const char *)A2); RET(f); }
 SHIM(_wfopen) {
     char p[2048], m[16], path[2048]; wide_to_utf8(A1, p, sizeof p); wide_to_utf8(A2, m, sizeof m);
-    rt_host_path(p, path, sizeof path); RET(fopen(path, m));
+    rt_host_path(p, path, sizeof path); FILE *f = fopen(path, m); rt_crt_opened(f, m); RET(f);
 }
 SHIM(_fdopen) { RET(fdopen((int)A1, (const char *)A2)); }
 SHIM(_filelength) { struct stat st; RET(fstat((int)A1, &st) ? (u32)-1 : (u32)st.st_size); }

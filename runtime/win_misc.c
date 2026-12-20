@@ -241,13 +241,14 @@ SHIM(_ultoa) { char *b = (char *)A2; unsigned long v = (u32)A1; int base = (int)
 SHIM(_ui64toa) { char *b = (char *)A2; u64 v = A1; int base = (int)A3; char t[72]; int n = 0;
                  do { int d = (int)(v % base); t[n++] = (char)(d < 10 ? '0' + d : 'a' + d - 10); v /= base; } while (v);
                  for (int i = 0; i < n; i++) b[i] = t[n - 1 - i]; b[n] = 0; RET(b); }
-SHIM(getc) { RET((u32)getc(rt_host_file(A1))); }
+int rt_crt_getc(FILE *f);
+SHIM(getc) { RET((u32)rt_crt_getc(rt_host_file(A1))); }
 SHIM(putc) { RET((u32)putc((int)A1, rt_host_file(A2))); }
 SHIM(ungetc) { RET((u32)ungetc((int)A1, rt_host_file(A2))); }
 SHIM(fgetpos) { fpos_t p; int r = fgetpos(rt_host_file(A1), &p); ST64(A2, (u64)ftello(rt_host_file(A1))); RET((u32)r); }
 SHIM(fsetpos) { RET((u32)fseeko(rt_host_file(A1), (off_t)LD64(A2), SEEK_SET)); }
 // wide-char stdio: UTF-16 units, done byte-wise through the host FILE (rare in practice)
-SHIM(fgetwc) { int ch = fgetc(rt_host_file(A1)); RET(ch == EOF ? 0xFFFF : (u32)ch); }
+SHIM(fgetwc) { int ch = rt_crt_getc(rt_host_file(A1)); RET(ch == EOF ? 0xFFFF : (u32)ch); }
 SHIM(getwc) { sh_fgetwc(c); }
 SHIM(putwc) { u32 ch = (u16)A1; fputc(ch < 0x80 ? (int)ch : '?', rt_host_file(A2)); RET(ch); }
 SHIM(ungetwc) { RET((u32)ungetc((int)(u16)A1, rt_host_file(A2))); }
