@@ -1,6 +1,7 @@
 // Wintomac: a library for Windows games converted to Mac programs. Everything it does goes through
 // tools/convert.py (the "wintomac" command). Built by tools/build_app.sh (make app).
 import AppKit
+import GameController
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -51,6 +52,12 @@ enum Shelf: String, CaseIterable, Identifiable {
     }
 }
 
+/// One press on the keyboard or a game controller.
+enum Press { case left, right, up, down, confirm, back, details, favorite, all, previousShelf, nextShelf }
+
+/// The tile after the last game in the home row.
+let addTile = "+add"
+
 enum Order: String, CaseIterable, Identifiable {
     case name = "Name", played = "Recently Played", added = "Recently Added"
     var id: String { rawValue }
@@ -94,7 +101,10 @@ func ask(_ args: [String]) async throws -> Data {
 final class Library: ObservableObject {
     @Published var games: [Game] = []
     @Published var shelf = Shelf.all
-    @Published var order = Order.name
+    @Published var order = Order.played
+    @Published var selected: String?        // the highlighted tile
+    @Published var showAll = false          // the grid of everything, instead of the home row
+    var columns = 1                         // of that grid, for up and down
     @Published var search = ""
     @Published var opened: String?          // the game whose page is showing
     @Published var jobs: [String: Job] = [:]
@@ -110,6 +120,93 @@ final class Library: ObservableObject {
         case .name: return list
         case .played: return list.sorted { $0.played > $1.played }
         case .added: return list.sorted { $0.added > $1.added }
+        }
+    }
+
+    var row: [String] { shown.map(\.id) + [addTile] }
+    var current: String { selected.flatMap { row.contains($0) ? $0 : nil } ?? row[0] }
+    var currentGame: Game? { shown.first { $0.id == current } }
+
+    func move(_ by: Int) {
+        let i = row.firstIndex(of: current) ?? 0
+        selected = row[min(max(i + by, 0), row.count - 1)]
+    }
+
+    /// Play, convert or add: what confirming the highlighted tile does.
+    func activate() {
+        guard let game = currentGame else { chooseGame(); return }
+        if running.contains(game.id) || jobs[game.id] != nil || game.missing { opened = game.id }
+        else if game.converted { play(game.id) }
+        else { convert(game.id) }
+    }
+
+    func press(_ press: Press) {
+        if opened != nil {
+            if press == .back { opened = nil }
+            if press == .confirm, let game = games.first(where: { $0.id == opened }), jobs[game.id] == nil,
+               !running.contains(game.id), !game.missing {
+                game.converted ? play(game.id) : convert(game.id)
+            }
+            return
+        }
+        switch press {
+        case .left: move(-1)
+        case .right: move(1)
+        case .up: if showAll { move(-columns) }
+        case .down: if showAll { move(columns) }
+        case .confirm: showAll && currentGame != nil ? (opened = current) : activate()
+        case .back: showAll = false
+        case .details: if let g = currentGame { opened = g.id }
+        case .favorite: if let g = currentGame { perform(["set", g.id, g.favorite ? "--no-favorite" : "--favorite"]) }
+        case .all: showAll.toggle()
+        case .previousShelf, .nextShelf:
+            let all = Shelf.allCases, i = all.firstIndex(of: shelf)!
+            shelf = all[(i + (press == .nextShelf ? 1 : all.count - 1)) % all.count]
+        }
+    }
+
+    private var listening = false
+
+    /// Arrow keys and controllers drive the same actions.
+    func listen() {
+        if listening { return }
+        listening = true
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return MainActor.assumeIsolated { self.key(event) } ? nil : event
+        }
+        NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] note in
+            let controller = note.object as? GCController
+            MainActor.assumeIsolated { if let controller { self?.attach(controller) } }
+        }
+        GCController.controllers().forEach(attach)
+    }
+
+    private func key(_ event: NSEvent) -> Bool {
+        // Not while typing, in a sheet or dialog, or with a command key held.
+        guard let window = event.window, window.attachedSheet == nil, window.sheetParent == nil, NSApp.modalWindow == nil,
+              !(window.firstResponder is NSText), error == nil,
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        let codes: [UInt16: Press] = [123: .left, 124: .right, 125: .down, 126: .up, 36: .confirm, 76: .confirm, 53: .back]
+        let letters: [String: Press] = ["i": .details, "f": .favorite, "g": .all, "[": .previousShelf, "]": .nextShelf]
+        guard let press = codes[event.keyCode] ?? letters[event.charactersIgnoringModifiers?.lowercased() ?? ""]
+        else { return false }
+        self.press(press)
+        return true
+    }
+
+    private func attach(_ controller: GCController) {
+        guard let pad = controller.extendedGamepad else { return }
+        let map: [(GCControllerButtonInput, Press)] = [
+            (pad.dpad.left, .left), (pad.dpad.right, .right), (pad.dpad.up, .up), (pad.dpad.down, .down),
+            (pad.leftThumbstick.left, .left), (pad.leftThumbstick.right, .right),
+            (pad.leftThumbstick.up, .up), (pad.leftThumbstick.down, .down),
+            (pad.buttonA, .confirm), (pad.buttonB, .back), (pad.buttonX, .details), (pad.buttonY, .favorite),
+            (pad.buttonMenu, .all), (pad.leftShoulder, .previousShelf), (pad.rightShoulder, .nextShelf)]
+        for (button, press) in map {
+            button.pressedChangedHandler = { [weak self] _, _, down in
+                if down { DispatchQueue.main.async { if NSApp.isActive { self?.press(press) } } }
+            }
         }
     }
 
@@ -217,8 +314,6 @@ final class Library: ObservableObject {
 
 enum Theme {
     static let back = Color(red: 0.07, green: 0.08, blue: 0.11)
-    static let side = Color(red: 0.05, green: 0.06, blue: 0.08)
-    static let card = Color(red: 0.12, green: 0.14, blue: 0.19)
     static let accent = Color(red: 0.36, green: 0.63, blue: 1.0)
     static let go = Color(red: 0.30, green: 0.76, blue: 0.40)
     static let dim = Color.white.opacity(0.55)
@@ -282,44 +377,11 @@ struct Badge: View {
     }
 }
 
-struct Tile: View {
+struct StateBadge: View {
     @EnvironmentObject var library: Library
     let game: Game
-    @State private var over = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Cover(game: game)
-                .aspectRatio(3 / 4, contentMode: .fit)
-                .overlay(alignment: .topTrailing) {
-                    if game.favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).padding(8).shadow(radius: 3) }
-                }
-                .overlay(alignment: .bottomLeading) { badge.padding(8) }
-                .overlay(alignment: .bottomTrailing) {
-                    if over && game.converted && !library.running.contains(game.id) {
-                        Button { library.play(game.id) } label: {
-                            Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
-                                .frame(width: 40, height: 40).background(Theme.go, in: Circle())
-                        }.buttonStyle(.plain).padding(8).accessibilityLabel("Play \(game.name)")
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(over ? Theme.accent : .white.opacity(0.08), lineWidth: over ? 2 : 1))
-                .scaleEffect(over ? 1.03 : 1)
-                .shadow(color: .black.opacity(over ? 0.55 : 0.3), radius: over ? 14 : 6, y: 6)
-            Text(game.name).font(.callout.weight(.medium)).lineLimit(1)
-        }
-        .contentShape(Rectangle())
-        .onHover { over = $0 }
-        .animation(.easeOut(duration: 0.15), value: over)
-        .onTapGesture { library.opened = game.id }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(game.name)
-        .accessibilityAction { library.opened = game.id }
-        .contextMenu { GameMenu(game: game) }
-    }
-
-    @ViewBuilder private var badge: some View {
         if let job = library.jobs[game.id] {
             Badge(text: job.progress.map { "CONVERTING \(Int($0 * 100))%" } ?? "CONVERTING", color: Theme.accent)
         } else if library.running.contains(game.id) {
@@ -329,6 +391,37 @@ struct Tile: View {
         } else if !game.converted {
             Badge(text: "NOT CONVERTED", color: .white)
         }
+    }
+}
+
+struct Tile: View {
+    @EnvironmentObject var library: Library
+    let game: Game
+    let chosen: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Cover(game: game)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay(alignment: .topTrailing) {
+                    if game.favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).padding(8).shadow(radius: 3) }
+                }
+                .overlay(alignment: .bottomLeading) { StateBadge(game: game).padding(8) }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white, lineWidth: 3).padding(-5)
+                    .opacity(chosen ? 1 : 0))
+                .scaleEffect(chosen ? 1.05 : 1)
+                .shadow(color: .black.opacity(0.4), radius: chosen ? 16 : 8, y: 8)
+            Text(game.name).font(.callout.weight(chosen ? .bold : .medium)).lineLimit(1)
+        }
+        .contentShape(Rectangle())
+        .onHover { if $0 { library.selected = game.id } }
+        .animation(.easeOut(duration: 0.15), value: chosen)
+        .onTapGesture { library.opened = game.id }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(game.name)
+        .accessibilityAction { library.opened = game.id }
+        .contextMenu { GameMenu(game: game) }
     }
 }
 
@@ -348,100 +441,271 @@ struct GameMenu: View {
     }
 }
 
-// MARK: - Library screen
+// MARK: - Home and All Games
 
-struct Sidebar: View {
+/// The whole window takes on the colours of the highlighted game.
+struct Backdrop: View {
+    let game: Game?
+    var body: some View {
+        ZStack {
+            Theme.back.onTapGesture { leaveTextFields() }
+            if let game {
+                Cover(game: game).blur(radius: 90).opacity(0.75).id(game.id).transition(.opacity).allowsHitTesting(false)
+            }
+            LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.35), .black.opacity(0.85)],
+                           startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
+        }
+        .animation(.easeInOut(duration: 0.45), value: game?.id)
+    }
+}
+
+/// Gives the keyboard back to the game selection.
+@MainActor func leaveTextFields() {
+    NSApp.windows.forEach { if $0.attachedSheet == nil && $0.sheetParent == nil { $0.makeFirstResponder(nil) } }
+}
+
+struct TopBar: View {
+    @EnvironmentObject var library: Library
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        HStack(spacing: 26) {
+            ForEach(Shelf.allCases) { shelf in
+                Button { library.shelf = shelf } label: {
+                    VStack(spacing: 5) {
+                        Text(shelf.rawValue).font(.system(size: 15, weight: library.shelf == shelf ? .bold : .medium))
+                            .foregroundStyle(library.shelf == shelf ? .white : Theme.dim)
+                        Capsule().fill(library.shelf == shelf ? .white : .clear).frame(height: 3)
+                    }.fixedSize().contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            Spacer(minLength: 12)
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
+                TextField("Search", text: $library.search).textFieldStyle(.plain).focused($searching)
+                    .onSubmit { searching = false; leaveTextFields() }
+                    .onExitCommand { library.search = ""; searching = false; leaveTextFields() }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: 190)
+            .background(.white.opacity(0.1), in: Capsule())
+            TimelineView(.everyMinute) { time in
+                Text(time.date, format: .dateTime.hour().minute()).font(.system(size: 17, weight: .medium)).fixedSize()
+            }
+        }
+        .padding(.horizontal, 40).padding(.top, 40)
+        // The system focuses the first text field of a new screen; the arrow keys belong to the games.
+        .onAppear { DispatchQueue.main.async { searching = false; leaveTextFields() } }
+    }
+}
+
+/// A round button of the bottom dock.
+struct Dock: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @State private var over = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).frame(width: 52, height: 52)
+                    .background(.white.opacity(over ? 0.95 : 0.12), in: Circle())
+                    .foregroundStyle(over ? .black : .white)
+                    .scaleEffect(over ? 1.1 : 1)
+                Text(title).font(.caption2.weight(.semibold)).foregroundStyle(over ? .white : Theme.dim)
+            }.frame(width: 76).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over)
+    }
+}
+
+struct Hint: View {
+    let key: String
+    let text: String
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(key).font(.caption.weight(.bold)).padding(.horizontal, 7).padding(.vertical, 2)
+                .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
+            Text(text).font(.caption).foregroundStyle(Theme.dim)
+        }
+    }
+}
+
+struct RowTile: View {
+    @EnvironmentObject var library: Library
+    let id: String
+    let chosen: Bool
+    private var size: CGFloat { chosen ? 232 : 150 }
+
+    var body: some View {
+        Group {
+            if let game = library.games.first(where: { $0.id == id }) {
+                Cover(game: game).overlay(alignment: .bottomLeading) { StateBadge(game: game).padding(8) }
+                    .contextMenu { GameMenu(game: game) }
+                    .accessibilityLabel(game.name)
+            } else {
+                ZStack {
+                    Color.white.opacity(0.1)
+                    Image(systemName: "plus").font(.system(size: 40, weight: .light))
+                }.accessibilityLabel("Add a game")
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white, lineWidth: 3).padding(-6)
+            .opacity(chosen ? 1 : 0))
+        .shadow(color: .white.opacity(chosen ? 0.25 : 0), radius: 24)
+        .shadow(color: .black.opacity(0.45), radius: 12, y: 10)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if id == addTile { library.selected = id; library.chooseGame() }
+            else if chosen { library.opened = id }
+            else { library.selected = id }
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { if id == addTile { library.chooseGame() } else { library.selected = id } }
+    }
+}
+
+struct Home: View {
     @EnvironmentObject var library: Library
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("WINTOMAC").font(.system(size: 17, weight: .heavy, design: .rounded)).kerning(2)
-                .padding(.horizontal, 10).padding(.bottom, 14)
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
-                TextField("Search", text: $library.search).textFieldStyle(.plain)
-            }
-            .padding(8).background(Theme.card, in: RoundedRectangle(cornerRadius: 8)).padding(.bottom, 10)
-
-            ForEach(Shelf.allCases) { shelf in
-                Button { library.shelf = shelf; library.opened = nil } label: {
-                    HStack {
-                        Image(systemName: shelf.symbol).frame(width: 20)
-                        Text(shelf.rawValue)
-                        Spacer()
-                        Text("\(library.games.filter(shelf.holds).count)").foregroundStyle(Theme.dim).font(.caption)
+        VStack(spacing: 0) {
+            TopBar()
+            Spacer(minLength: 16)
+            ScrollViewReader { scroll in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .center, spacing: 26) {
+                        ForEach(library.row, id: \.self) { RowTile(id: $0, chosen: $0 == library.current).id($0) }
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(library.shelf == shelf ? Theme.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                    .padding(.horizontal, 48).frame(height: 310)
+                }
+                .onChange(of: library.current) { _, id in withAnimation { scroll.scrollTo(id, anchor: .center) } }
             }
-            Spacer()
-            Button { library.chooseGame() } label: {
-                Label("Add a Game", systemImage: "plus").frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent).tint(Theme.accent)
+            .animation(.spring(response: 0.32, dampingFraction: 0.8), value: library.current)
+            details.padding(.horizontal, 48).padding(.top, 14).frame(height: 150, alignment: .top)
+            Spacer(minLength: 16)
+            dock
+            HStack(spacing: 18) {
+                Hint(key: "◀ ▶", text: "Choose")
+                Hint(key: "⏎", text: "Select")
+                Hint(key: "I", text: "Details")
+                Hint(key: "F", text: "Favorite")
+                Hint(key: "G", text: "All Games")
+                Hint(key: "[ ]", text: "Shelf")
+                Spacer()
+            }.padding(.horizontal, 40).padding(.vertical, 16)
         }
-        .padding(14).padding(.top, 26).frame(width: 220).background(Theme.side)
+    }
+
+    @ViewBuilder private var details: some View {
+        if let game = library.currentGame {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(game.name).font(.system(size: 34, weight: .bold)).lineLimit(1)
+                Text(summary(game)).font(.callout).foregroundStyle(.white.opacity(0.7))
+                HStack(spacing: 14) {
+                    if let job = library.jobs[game.id] {
+                        Pill(title: "Cancel", symbol: "xmark", solid: false) { library.stop(game.id) }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(job.number > 0 ? "Step \(job.number) of 3: \(job.step)" : job.step).font(.callout)
+                            if let p = job.progress { ProgressView(value: p).tint(.white) }
+                            else { ProgressView().progressViewStyle(.linear).tint(.white) }
+                        }.frame(maxWidth: 340)
+                    } else if library.running.contains(game.id) {
+                        Pill(title: "Stop", symbol: "stop.fill", solid: true) { library.stop(game.id) }
+                    } else if game.converted {
+                        Pill(title: "Play", symbol: "play.fill", solid: true) { library.play(game.id) }.disabled(game.missing)
+                    } else {
+                        Pill(title: "Convert", symbol: "wand.and.stars", solid: true) { library.convert(game.id) }
+                            .disabled(game.missing)
+                    }
+                    Pill(title: "Details", symbol: "ellipsis", solid: false) { library.opened = game.id }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Add a Game").font(.system(size: 34, weight: .bold))
+                Text("Choose a 64-bit Windows game's folder or .exe, or drop it on this window.")
+                    .foregroundStyle(.white.opacity(0.7))
+                Pill(title: "Choose…", symbol: "plus", solid: true) { library.chooseGame() }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func summary(_ game: Game) -> String {
+        let state = game.missing ? "Files missing" : library.failed.contains(game.id) ? "Converting did not finish" :
+            game.converted ? "Ready to play" : "Needs converting once"
+        let played = game.played == 0 ? "Never played" : "Last played " +
+            Date(timeIntervalSince1970: TimeInterval(game.played)).formatted(date: .abbreviated, time: .omitted)
+        return [state, graphicsName(game), played].joined(separator: "   •   ")
+    }
+
+    private var dock: some View {
+        HStack(spacing: 14) {
+            Dock(title: "All Games", symbol: "square.grid.3x3.fill") { library.showAll = true }
+            Dock(title: "Add Game", symbol: "plus") { library.chooseGame() }
+            Dock(title: "Folder", symbol: "folder.fill") {
+                let path = library.currentGame?.exe
+                if let path { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            }.disabled(library.currentGame == nil)
+            Dock(title: "Details", symbol: "gearshape.fill") { if let g = library.currentGame { library.opened = g.id } }
+                .disabled(library.currentGame == nil)
+            Dock(title: "Full Screen", symbol: "arrow.up.left.and.arrow.down.right") { NSApp.keyWindow?.toggleFullScreen(nil) }
+        }
+    }
+}
+
+struct Pill: View {
+    let title: String
+    let symbol: String
+    let solid: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(.system(size: 16, weight: .bold)).fixedSize()
+                .padding(.horizontal, 26).padding(.vertical, 11)
+                .background(solid ? .white : .white.opacity(0.14), in: Capsule())
+                .foregroundStyle(solid ? .black : .white)
+                .contentShape(Capsule())
+        }.buttonStyle(.plain)
     }
 }
 
 struct Grid: View {
     @EnvironmentObject var library: Library
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 22, alignment: .top)]
+    private let tile: CGFloat = 168, gap: CGFloat = 24
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Text(library.shelf.rawValue).font(.title.bold())
-                    Spacer()
-                    Picker("Sort by", selection: $library.order) {
-                        ForEach(Order.allCases) { Text($0.rawValue).tag($0) }
-                    }.fixedSize()
-                }
-                if library.games.isEmpty {
-                    empty
-                } else if library.shown.isEmpty {
-                    Text("Nothing here yet.").foregroundStyle(Theme.dim).padding(.top, 40)
-                } else {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
-                        ForEach(library.shown) { Tile(game: $0) }
+        VStack(spacing: 0) {
+            TopBar()
+            HStack {
+                Pill(title: "Home", symbol: "chevron.left", solid: false) { library.showAll = false }
+                Spacer()
+                Picker("Sort by", selection: $library.order) {
+                    ForEach(Order.allCases) { Text($0.rawValue).tag($0) }
+                }.fixedSize()
+            }.padding(.horizontal, 40).padding(.top, 18)
+            GeometryReader { box in
+                let count = max(1, Int((box.size.width - 80 + gap) / (tile + gap)))
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(tile), spacing: gap), count: count),
+                                  alignment: .leading, spacing: 30) {
+                            ForEach(library.shown) { Tile(game: $0, chosen: $0.id == library.current).id($0.id) }
+                        }
+                        .padding(40).frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .onChange(of: library.current) { _, id in scroll.scrollTo(id) }
                 }
+                .onAppear { library.columns = count }
+                .onChange(of: count) { _, n in library.columns = n }
             }
-            .padding(28).frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private var empty: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "gamecontroller.fill").font(.system(size: 54)).foregroundStyle(Theme.accent)
-            Text("Your library is empty").font(.title2.bold())
-            Text("Drop a game's folder or .exe file here, or add it with the button.").foregroundStyle(Theme.dim)
-            Button("Add a Game…") { library.chooseGame() }.buttonStyle(.borderedProminent).controlSize(.large)
-            Text("64-bit Windows games only. Games protected by DRM or anti-cheat will not run.")
-                .font(.caption).foregroundStyle(Theme.dim)
-        }
-        .frame(maxWidth: .infinity).padding(.top, 90)
     }
 }
 
 // MARK: - Game page
-
-struct BigButton: View {
-    let title: String
-    let symbol: String
-    let color: Color
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol).font(.title3.bold()).frame(minWidth: 160).padding(.vertical, 11)
-                .background(color, in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(.white)
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-}
 
 struct Stat: View {
     let title: String
@@ -490,7 +754,7 @@ struct Page: View {
                         }.padding(.top, 8)
                     }.foregroundStyle(Theme.dim)
                 }
-                .padding(28)
+                .padding(40).padding(.top, -20)
             }
         }
         .onChange(of: library.failed.contains(game.id)) { _, failed in if failed { details = true } }
@@ -503,41 +767,33 @@ struct Page: View {
     }
 
     private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            Cover(game: game).frame(height: 250).blur(radius: game.cover.isEmpty ? 0 : 24).clipped()
-                .opacity(0.85)
-            LinearGradient(colors: [.clear, Theme.back], startPoint: .top, endPoint: .bottom)
-            HStack(alignment: .bottom, spacing: 18) {
-                Cover(game: game).frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 8))
-                    .shadow(radius: 10, y: 5)
-                Text(game.name).font(.system(size: 36, weight: .heavy)).lineLimit(2).shadow(radius: 6)
-            }.padding(28)
+        VStack(alignment: .leading, spacing: 22) {
+            Pill(title: "Back", symbol: "chevron.left", solid: false) { library.opened = nil }
+            HStack(alignment: .bottom, spacing: 22) {
+                Cover(game: game).frame(width: 150, height: 150)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).shadow(radius: 14, y: 8)
+                Text(game.name).font(.system(size: 40, weight: .bold)).lineLimit(2)
+            }
         }
-        .frame(height: 250).clipped()
-        .overlay(alignment: .topLeading) {
-            Button { library.opened = nil } label: {
-                Label("Library", systemImage: "chevron.left").padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(.black.opacity(0.45), in: Capsule()).contentShape(Capsule())
-            }.buttonStyle(.plain).padding(16).keyboardShortcut(.cancelAction)
-        }
+        .padding(.horizontal, 40).padding(.top, 44).padding(.bottom, 8)
     }
 
     private var actions: some View {
         HStack(spacing: 14) {
             if let job {
-                BigButton(title: "Cancel", symbol: "xmark", color: Color.gray.opacity(0.45)) { library.stop(game.id) }
+                Pill(title: "Cancel", symbol: "xmark", solid: false) { library.stop(game.id) }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(job.number > 0 ? "Step \(job.number) of 3: \(job.step)" : job.step).font(.callout.weight(.medium))
                     if let p = job.progress { ProgressView(value: p).tint(Theme.accent) }
                     else { ProgressView().progressViewStyle(.linear).tint(Theme.accent) }
                 }.frame(maxWidth: 420)
             } else if running {
-                BigButton(title: "Stop", symbol: "stop.fill", color: Color.red.opacity(0.75)) { library.stop(game.id) }
+                Pill(title: "Stop", symbol: "stop.fill", solid: true) { library.stop(game.id) }
                 Text("Running").foregroundStyle(Theme.go)
             } else if game.converted {
-                BigButton(title: "Play", symbol: "play.fill", color: Theme.go) { library.play(game.id) }.disabled(game.missing)
+                Pill(title: "Play", symbol: "play.fill", solid: true) { library.play(game.id) }.disabled(game.missing)
             } else {
-                BigButton(title: "Convert", symbol: "wand.and.stars", color: Theme.accent) { library.convert(game.id) }
+                Pill(title: "Convert", symbol: "wand.and.stars", solid: true) { library.convert(game.id) }
                     .disabled(game.missing)
             }
             Spacer()
@@ -557,7 +813,7 @@ struct Page: View {
     private func icon(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.title3).frame(width: 40, height: 40)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 8))
+                .background(.white.opacity(0.14), in: Circle())
         }.buttonStyle(.plain).help(label).accessibilityLabel(label)
     }
 
@@ -626,17 +882,16 @@ struct Content: View {
     @EnvironmentObject var library: Library
 
     var body: some View {
-        HStack(spacing: 0) {
-            Sidebar()
-            Group {
-                if let game = library.games.first(where: { $0.id == library.opened }) {
-                    Page(game: game).id(game.id)
-                } else {
-                    Grid()
-                }
+        ZStack {
+            if let game = library.games.first(where: { $0.id == library.opened }) {
+                Backdrop(game: game)
+                Page(game: game).id(game.id)
+            } else {
+                Backdrop(game: library.currentGame)
+                if library.showAll { Grid() } else { Home() }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.back)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .dropDestination(for: URL.self) { urls, _ in
@@ -648,7 +903,7 @@ struct Content: View {
         } message: {
             Text(library.error ?? "")
         }
-        .task { await library.refresh() }
+        .task { library.listen(); await library.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await library.refresh() }
         }
@@ -668,11 +923,11 @@ struct WintomacApp: App {
 
     var body: some Scene {
         Window("Wintomac", id: "main") {
-            Content().environmentObject(library).frame(minWidth: 860, minHeight: 600)
+            Content().environmentObject(library).frame(minWidth: 920, minHeight: 680)
                 .onAppear { delegate.onQuit = { MainActor.assumeIsolated { library.stopAll() } } }
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1100, height: 720)
+        .defaultSize(width: 1180, height: 760)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add Game…") { library.chooseGame() }.keyboardShortcut("o")

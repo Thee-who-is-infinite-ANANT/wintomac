@@ -39,9 +39,10 @@ SwiftUI app. Both use the same library (`~/.wintomac/library`), so what you do i
 ./wintomac app                          # build and open the app
 ```
 
-`<game>` is its name or id, or the start of one. The app shows the games as a grid with shelves, search and sorting,
-and each has a page with Convert or Play, settings (graphics path, launch options) and the build log. It needs
-Xcode's Swift compiler, and it uses the converter in the folder it was built from.
+`<game>` is its name or id, or the start of one. The app's home screen is a console-style row of games, with an All
+Games grid, shelves, search, and a details page per game (settings, build log). It works with the mouse, the keyboard
+(arrows, Return, I, F, G, [ ]) or a game controller (not yet tried with one). It needs Xcode's Swift compiler, and it
+uses the converter in the folder it was built from.
 
 ## Quick start
 
