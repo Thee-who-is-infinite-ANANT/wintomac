@@ -3,6 +3,7 @@
 // Real behaviour where it matters (winmm multimedia timers, shlwapi paths, SHFileOperation, base64, PE image helpers,
 // WSA buffer I/O); UI-only features answer with the documented failure value (WINTOMAC_STUBS=1 logs each once).
 // References: Microsoft Learn API documentation; Wine's .spec files for ordinal numbers. No Wine code copied.
+#include <xlocale.h>
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -200,10 +201,14 @@ SHIM(CharPrevA) { RET(A2 > A1 ? A2 - 1 : A1); }
 SHIM(CharPrevW) { RET(A2 > A1 ? A2 - 2 : A1); }
 SHIM(CharNextA) { RET(LD8(A1) ? A1 + 1 : A1); }
 SHIM(CharNextW) { RET(LD16(A1) ? A1 + 2 : A1); }
+// The Win32 Char* functions map every letter, whatever the C runtime's locale says.
+static locale_t uni_locale(void) { static locale_t l; if (!l) l = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", 0); return l; }
+static u16 up16(u16 ch) { u32 r = (u32)towupper_l(ch, uni_locale()); return r <= 0xFFFF ? (u16)r : ch; }
+static u16 low16(u16 ch) { u32 r = (u32)towlower_l(ch, uni_locale()); return r <= 0xFFFF ? (u16)r : ch; }
 static u64 char_case(u64 p, int wide, int upper) {   // a single character (high word 0) or a string
-    if (!(p >> 16)) { u32 ch = (u32)p; return upper ? (u32)towupper(ch) : (u32)towlower(ch); }
+    if (!(p >> 16)) { u32 ch = (u32)p; return upper ? up16((u16)ch) : low16((u16)ch); }
     for (u64 q = p; wide ? LD16(q) : LD8(q); q += wide ? 2 : 1) {
-        if (wide) ST16(q, (u16)(upper ? towupper(LD16(q)) : towlower(LD16(q))));
+        if (wide) ST16(q, upper ? up16(LD16(q)) : low16(LD16(q)));
         else { u8 ch = LD8(q); ST8(q, (u8)(upper ? toupper(ch) : tolower(ch))); }
     }
     return p;
@@ -212,8 +217,8 @@ SHIM(CharUpperW) { RET(char_case(A1, 1, 1)); }
 SHIM(CharLowerW) { RET(char_case(A1, 1, 0)); }
 SHIM(CharUpperA) { RET(char_case(A1, 0, 1)); }
 SHIM(CharLowerA) { RET(char_case(A1, 0, 0)); }
-SHIM(CharUpperBuffW) { for (u32 i = 0; i < (u32)A2; i++) ST16(A1 + 2 * i, (u16)towupper(LD16(A1 + 2 * i))); RET((u32)A2); }
-SHIM(CharLowerBuffW) { for (u32 i = 0; i < (u32)A2; i++) ST16(A1 + 2 * i, (u16)towlower(LD16(A1 + 2 * i))); RET((u32)A2); }
+SHIM(CharUpperBuffW) { for (u32 i = 0; i < (u32)A2; i++) ST16(A1 + 2 * i, up16(LD16(A1 + 2 * i))); RET((u32)A2); }
+SHIM(CharLowerBuffW) { for (u32 i = 0; i < (u32)A2; i++) ST16(A1 + 2 * i, low16(LD16(A1 + 2 * i))); RET((u32)A2); }
 SHIM(IsCharAlphaW) { RET(iswalpha((u16)A1) ? 1 : 0); }
 SHIM(IsCharAlphaNumericW) { RET(iswalnum((u16)A1) ? 1 : 0); }
 SHIM(IsCharUpperW) { RET(iswupper((u16)A1) ? 1 : 0); }

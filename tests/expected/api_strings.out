@@ -1,0 +1,17 @@
+to wide 11: 0068 00e9 006c 006c 006f 0020 20ac 0020 d83d de00 0000
+size 11
+back 16 same 1
+small 0 122
+bad 0 1113
+replaced 4 fffd
+1252 4 80 3f used 1
+cmp 0 1 0
+ord 2 1
+upper 004d 00c9 0043
+swprintf 49 [key=-3  3.14 0000BEEF wide narrow z 1234567890123]
+[wide|ab    |+5|0xff|18446744073709551615|42|abc]
+[ws 0007 FEED !]
+scan 3 640 480 full
+conv -123 25.00 77 -9000000000
+tok a b c
+[exit=0]

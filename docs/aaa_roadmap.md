@@ -29,6 +29,12 @@ Copy protection and anti-cheat are out of scope.
 | Mapped files report `MEM_MAPPED` | `api_filemap` |
 | GPU vendor libraries (NVAPI, AGS, ...) report as absent | |
 | Named events, mutexes, semaphores; APCs; `CREATE_SUSPENDED` | `api_thread_sync` |
+| INI files, command-line splitting, heaps | `api_config` |
+| C file errors and Windows `rename` behaviour | `api_crt_file` |
+| Window timers (`SetTimer` was an empty stub) | `api_messages` |
+| Version checks, truncated module paths | `api_process_info` |
+| Thread-pool I/O callbacks, cleanup groups, scatter reads, processor sets | `api_threadpool` |
+| File system behaviour, text conversion and case mapping | `api_filesystem`, `api_strings` |
 
 Known gaps found on the way:
 
@@ -36,3 +42,4 @@ Known gaps found on the way:
   16 KB where Windows' are 4 KB, so this needs care.
 * A real access violation is not turned into a Windows exception, so `__try` and vectored handlers cannot catch it.
 * Completion ports do not take sockets.
+* C text mode does not translate line endings.
