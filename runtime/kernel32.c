@@ -197,6 +197,7 @@ SHIM(GetSystemTimeAsFileTime) {
 
 // Heap: identity-mapped address space means host malloc is directly usable by the guest.
 SHIM(GetProcessHeap) { RET(0x7e57); }
+SHIM(GetProcessHeaps) { if ((u32)A1 && A2) ST64(A2, 0x7e57); RET(1); }   // (count, heaps*)
 // WINTOMAC_HEAP_TRACE=1: log every heap call with the guest caller to wintomac_heap.txt (A = HeapAlloc, F = HeapFree,
 // R = HeapReAlloc, L/G = Local/GlobalAlloc, l/g = Local/GlobalFree, f = the CRT free shim in ucrt.c). The variable
 // is read once at load time; when tracing is off every shim pays one well-predicted branch on a global.
@@ -476,7 +477,7 @@ const Shim shims_kernel32[] = {
     E(GetLastError), E(SetLastError), E(GetCurrentProcessId), E(GetCurrentThreadId),
     E(GetCurrentProcess), E(GetCurrentThread), E(GetModuleHandleA), E(GetModuleHandleW),
     E(Sleep), E(QueryPerformanceCounter), E(QueryPerformanceFrequency), E(GetTickCount),
-    E(GetTickCount64), E(GetSystemTimeAsFileTime), E(GetProcessHeap), E(HeapAlloc), E(HeapFree),
+    E(GetTickCount64), E(GetSystemTimeAsFileTime), E(GetProcessHeap), E(GetProcessHeaps), E(HeapAlloc), E(HeapFree),
     E(HeapReAlloc), E(IsDebuggerPresent), E(IsProcessorFeaturePresent),
     E(InitializeCriticalSection), E(InitializeCriticalSectionAndSpinCount), E(InitializeCriticalSectionEx),
     E(EnterCriticalSection), E(TryEnterCriticalSection), E(LeaveCriticalSection), E(DeleteCriticalSection),

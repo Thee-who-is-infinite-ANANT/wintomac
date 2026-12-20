@@ -1,5 +1,6 @@
 // UCRT (api-ms-win-crt-*, ucrtbase) + legacy msvcrt shims.
 // Matched by function name only (dll == NULL) because the api-set DLL names vary.
+#include <sys/stat.h>
 #include <errno.h>
 #include <ctype.h>
 #include <pthread.h>
@@ -249,8 +250,24 @@ SHIM(fread) { RET(fread((void *)A1, A2, A3, rt_host_file(A4))); }
 SHIM(fflush) { RET(fflush(rt_host_file(A1))); }
 SHIM(setvbuf) { RET(setvbuf(rt_host_file(A1), (char *)A2, (int)A3 == 0 ? _IOFBF : (int)A3 == 4 ? _IONBF : _IOLBF, A4)); }
 SHIM(fclose) { RET(fclose(rt_host_file(A1))); }
-SHIM(fseek) { RET(fseek(rt_host_file(A1), (long)(i32)A2, (int)A3)); }
-SHIM(_fseeki64) { RET(fseeko(rt_host_file(A1), (off_t)A2, (int)A3)); }
+extern __thread int rt_crt_errno;
+u64 rt_crt_fail(int host_errno) {   // sets the program's errno (Windows numbering) and returns -1
+    switch (host_errno) {
+    case ENOENT: rt_crt_errno = 2; break; case EBADF: rt_crt_errno = 9; break; case EACCES: case EPERM: rt_crt_errno = 13; break;
+    case EEXIST: rt_crt_errno = 17; break; case ENOTDIR: rt_crt_errno = 20; break; case EISDIR: rt_crt_errno = 13; break;
+    case EMFILE: rt_crt_errno = 24; break; case ENOSPC: rt_crt_errno = 28; break; case ENOTEMPTY: rt_crt_errno = 41; break;
+    default: rt_crt_errno = 22; break;
+    }
+    return (u64)-1;
+}
+// Windows' rename refuses to replace an existing file.
+u64 rt_crt_rename(const char *a, const char *b) {
+    struct stat st;
+    if (!stat(b, &st) && strcasecmp(a, b)) return rt_crt_fail(EEXIST);
+    return rename(a, b) ? rt_crt_fail(errno) : 0;
+}
+SHIM(fseek) { int r = fseek(rt_host_file(A1), (long)(i32)A2, (int)A3); if (r) rt_crt_fail(errno); RET(r); }
+SHIM(_fseeki64) { int r = fseeko(rt_host_file(A1), (off_t)A2, (int)A3); if (r) rt_crt_fail(errno); RET(r); }
 SHIM(ftell) { RET((u32)ftell(rt_host_file(A1))); }
 SHIM(_ftelli64) { RET(ftello(rt_host_file(A1))); }
 SHIM(fgets) { RET(fgets((char *)A1, (int)A2, rt_host_file(A3))); }
@@ -694,9 +711,9 @@ SHIM(_putenv) { char *e = strdup((const char *)A1); char *eq = strchr(e, '='); i
                 if (eq[1]) setenv(e, eq + 1, 1); else unsetenv(e); free(e); RET(0); }
 SHIM(_putenv_s) { if (*(const char *)A2) setenv((const char *)A1, (const char *)A2, 1); else unsetenv((const char *)A1); RET(0); }
 SHIM(_wremove) { char w[2048]; size_t i = 0; for (; i + 1 < sizeof w && LD16(A1 + 2 * i); i++) w[i] = (char)LD16(A1 + 2 * i); w[i] = 0;
-                 char p[2048]; rt_host_path(w, p, sizeof p); RET(remove(p) ? (u64)-1 : 0); }
-SHIM(remove) { char p[2048]; rt_host_path((const char *)A1, p, sizeof p); RET(remove(p) ? (u64)-1 : 0); }
-SHIM(rename) { char a[2048], b[2048]; rt_host_path((const char *)A1, a, sizeof a); rt_host_path((const char *)A2, b, sizeof b); RET(rename(a, b) ? (u64)-1 : 0); }
+                 char p[2048]; rt_host_path(w, p, sizeof p); RET(remove(p) ? rt_crt_fail(errno) : 0); }
+SHIM(remove) { char p[2048]; rt_host_path((const char *)A1, p, sizeof p); RET(remove(p) ? rt_crt_fail(errno) : 0); }
+SHIM(rename) { char a[2048], b[2048]; rt_host_path((const char *)A1, a, sizeof a); rt_host_path((const char *)A2, b, sizeof b); RET(rt_crt_rename(a, b)); }
 SHIM(_lseek) { RET((u32)lseek((int)A1, (off_t)(i32)A2, (int)A3)); }
 SHIM(_wfreopen) { RET(0); }
 SHIM(_seh_filter_exe) { RET(0); }   // EXCEPTION_CONTINUE_SEARCH: let our unhandled-exception path report it

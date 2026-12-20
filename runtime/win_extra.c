@@ -274,18 +274,40 @@ SHIM(CreatePipe) {  // (*read, *write, sa, size)
 }
 
 // ---- shell32 ----------------------------------------------------------------------------------------
-SHIM(CommandLineToArgvW) {  // (cmdline, *argc): splits on our real argv, which is what the command line came from
-    size_t total = 8ull * (rt_argc + 1);
-    for (int i = 0; i < rt_argc; i++) total += 2 * (strlen(rt_argv[i]) + 1);
-    u8 *blk = calloc(1, total); u64 *ptrs = (u64 *)blk; u16 *chars = (u16 *)(blk + 8ull * (rt_argc + 1));
-    for (int i = 0; i < rt_argc; i++) {
-        ptrs[i] = (u64)chars;
-        const char *s = i == 0 ? "game.exe" : rt_argv[i];
-        while (*s) *chars++ = (u8)*s++;
-        *chars++ = 0;
+// Windows' own splitting rules: the program name ends at a quote or space; in the arguments 2n backslashes before a
+// quote give n and start or end a quoted part, 2n+1 give n and a literal quote; other backslashes are literal.
+SHIM(CommandLineToArgvW) {  // (cmdline, *argc) -> one LocalAlloc block: pointers, then the strings
+    const u16 *s = (const u16 *)A1;
+    size_t len = 0; while (s && s[len]) len++;
+    size_t max = len / 2 + 3;
+    u64 *argv = calloc(1, max * 8 + (len + max) * 2);
+    u16 *out = (u16 *)(argv + max);
+    size_t i = 0; int n = 0;
+    argv[n++] = (u64)out;
+    if (s && s[0] == '"') { for (i = 1; i < len && s[i] != '"'; i++) *out++ = s[i]; if (i < len) i++; }
+    else for (; i < len && s[i] != ' ' && s[i] != '\t'; i++) *out++ = s[i];
+    *out++ = 0;
+    while (i < len) {
+        while (i < len && (s[i] == ' ' || s[i] == '\t')) i++;
+        if (i >= len) break;
+        argv[n++] = (u64)out;
+        for (int quoted = 0; i < len && (quoted || (s[i] != ' ' && s[i] != '\t'));) {
+            size_t slashes = 0; while (i < len && s[i] == '\\') { slashes++; i++; }
+            if (i < len && s[i] == '"') {
+                for (size_t k = 0; k < slashes / 2; k++) *out++ = '\\';
+                if (slashes & 1) *out++ = '"';
+                else if (quoted && i + 1 < len && s[i + 1] == '"') { *out++ = '"'; i++; }
+                else quoted = !quoted;
+                i++;
+            } else {
+                for (size_t k = 0; k < slashes; k++) *out++ = '\\';
+                if (i < len && (quoted || (s[i] != ' ' && s[i] != '\t'))) *out++ = s[i++];
+            }
+        }
+        *out++ = 0;
     }
-    if (A2) ST32(A2, (u32)rt_argc);
-    RET(blk);   // caller frees with LocalFree (one block, like Windows)
+    ST32(A2, (u32)n);
+    RET(argv);
 }
 // Known folders live under C:\users\wintomac\... which the file layer maps to ~/Library/Application Support/wintomac
 static const char *csidl_path(u32 csidl) {

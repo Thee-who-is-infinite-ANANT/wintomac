@@ -1,0 +1,26 @@
+zeroed 1 aligned 1
+HeapSize(h, 0, p) >= 100 -> 1
+kept 1 grown-zero 1
+HeapValidate(h, 0, p) -> 1
+HeapFree(h, 0, p) -> 1
+HeapDestroy(h) -> 1
+GetProcessHeaps(64, list) >= 1 -> 1
+a != NULL -> 1
+4 [1920]
+[1080]
+[quoted value]
+8 [fallback]
+2 [19]
+GetPrivateProfileIntA("Audio", "Volume", 7, full) -> 4294967291
+GetPrivateProfileIntA("Audio", "None", 7, full) -> 7
+7 keys: Volume
+12 sections: Video Audio
+WritePrivateProfileStringA("Video", "Width", "800", full) -> 1
+GetPrivateProfileIntA("Video", "Width", 0, full) -> 800
+WritePrivateProfileStringA("New", "Key", "v", full) -> 1
+v
+WritePrivateProfileStringA("Audio", "Volume", NULL, full) -> 1
+GetPrivateProfileIntA("Audio", "Volume", 42, full) -> 42
+argc 6
+<C:\a b\x.exe><one><two three><fo"ur><><tr\ail end>
+[exit=0]

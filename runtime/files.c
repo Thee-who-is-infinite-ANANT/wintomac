@@ -217,6 +217,7 @@ SHIM(_wfopen) {
     rt_host_path(p, path, sizeof path); RET(fopen(path, m));
 }
 SHIM(_fdopen) { RET(fdopen((int)A1, (const char *)A2)); }
+SHIM(_filelength) { struct stat st; RET(fstat((int)A1, &st) ? (u32)-1 : (u32)st.st_size); }
 SHIM(_filelengthi64) { struct stat st; RET(fstat((int)A1, &st) ? (u64)-1 : (u64)st.st_size); }
 SHIM(_fstat64) {  // struct _stat64 (56 bytes): dev u32, ino u16, mode u16, nlink i16, uid i16, gid i16, rdev u32, size i64 @24, times @32
     struct stat st; if (fstat((int)A1, &st)) RET((u64)-1);
@@ -229,7 +230,9 @@ SHIM(_fstat64) {  // struct _stat64 (56 bytes): dev u32, ino u16, mode u16, nlin
 SHIM(_lseeki64) { RET((u64)lseek((int)A1, (off_t)A2, (int)A3)); }
 SHIM(_open) { char path[2048]; rt_host_path((const char *)A1, path, sizeof path); int f = (int)A2, fl = f & 3;
               if (f & 0x100) fl |= O_CREAT; if (f & 0x200) fl |= O_TRUNC; if (f & 0x400) fl |= O_EXCL; if (f & 8) fl |= O_APPEND;
-              RET((u32)open(path, fl, 0644)); }
+              int fd = open(path, fl, 0644);
+              if (fd < 0) { extern u64 rt_crt_fail(int e); rt_crt_fail(errno); }
+              RET((u32)fd); }
 SHIM(_close) { RET((u32)close((int)A1)); }
 
 // ---- directory enumeration (FindFirstFile*) -------------------------------------------------------
@@ -397,7 +400,7 @@ const Shim shims_files[] = {
     E(CreateFileA), E(CreateFileW), E(CreateFile2), E(CopyFile2), E(SetFilePointerEx), E(SetFilePointer), E(GetFileSizeEx), E(GetFileSize),
     E(FlushFileBuffers), E(SetEndOfFile), E(GetFileAttributesA), E(GetFileAttributesW), E(GetFileAttributesExW),
     E(CreateDirectoryA), E(CreateDirectoryW), E(DeleteFileW), E(DeleteFileA), E(GetCurrentDirectoryW),
-    E(GetTempPathW), { NULL, "fopen", sh_fopen_win }, E(_wfopen), E(_fdopen), E(_filelengthi64), E(_fstat64), E(_lseeki64),
+    E(GetTempPathW), { NULL, "fopen", sh_fopen_win }, E(_wfopen), E(_fdopen), E(_filelength), E(_filelengthi64), E(_fstat64), E(_lseeki64),
     E(_open), E(_close),
 #undef E
     { 0, 0, 0 }

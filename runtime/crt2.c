@@ -747,7 +747,7 @@ SHIM(_waccess_s) { RET(path_op_w(A1, 3, (int)A2) ? (u64)rt_crt_errno : 0); }
 SHIM(_chmod) { RET(path_op((const char *)A1, 4, (int)A2)); }
 SHIM(_wchmod) { RET(path_op_w(A1, 4, (int)A2)); }
 SHIM(_wrename) { char a[2048], b[2048], ha[4096], hb[4096]; wx_w2u(A1, a, sizeof a); wx_w2u(A2, b, sizeof b); rt_host_path(a, ha, sizeof ha); rt_host_path(b, hb, sizeof hb);
-                 if (rename(ha, hb)) { SETERR(map_errno(errno)); RET((u32)-1); } RET(0); }
+                 extern u64 rt_crt_rename(const char *a, const char *b); RET(rt_crt_rename(ha, hb)); }
 SHIM(_chdir) { if (!call4(c, "SetCurrentDirectoryA", A1, 0, 0, 0)) { SETERR(W_ENOENT); RET((u32)-1); } RET(0); }
 SHIM(_wchdir) { if (!call4(c, "SetCurrentDirectoryW", A1, 0, 0, 0)) { SETERR(W_ENOENT); RET((u32)-1); } RET(0); }
 static u64 getcwd_(u64 buf, int n, int wide) {   // NULL buffer: malloc max(n, needed)
