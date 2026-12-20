@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <CommonCrypto/CommonDigest.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vkd3d/vkd3d_shader.h>
 
 #include "win32.h"
@@ -105,6 +108,59 @@ static struct vkd3d_shader_macro *convert_macros(u64 defines, unsigned *count) {
 #define D3DCOMPILE_ENABLE_BACKWARDS_COMPATIBILITY (1u << 12)
 #define D3DCOMPILE_WARNINGS_ARE_ERRORS (1u << 18)
 
+// ---- on-disk cache of compiled shaders ------------------------------------------------------------
+// Games compile the same HLSL on every launch, which shows as stutter. A result is kept under
+// <user data>/shadercache, named by the SHA-256 of the preprocessed source (so includes and macros count), the
+// entry point, target, flags and this file's build time (rebuilt when vkd3d is). WINTOMAC_SHADER_CACHE=0 turns it off.
+static int cache_path(const struct vkd3d_shader_compile_info *ci, const char *entry, const char *target, u32 flags,
+                      char *path, size_t max) {
+    const char *env = getenv("WINTOMAC_SHADER_CACHE");
+    if (env && !strcmp(env, "0")) return 0;
+    struct vkd3d_shader_code text = { 0 }; char *messages = NULL;
+    int r = vkd3d_shader_preprocess(ci, &text, &messages);
+    vkd3d_shader_free_messages(messages);
+    if (r < 0) return 0;
+    CC_SHA256_CTX h; CC_SHA256_Init(&h);
+    char tail[256];
+    int n = snprintf(tail, sizeof tail, "|%s|%s|%u|%s %s", entry ? entry : "", target, flags, __DATE__, __TIME__);
+    CC_SHA256_Update(&h, text.code, (CC_LONG)text.size);
+    CC_SHA256_Update(&h, tail, (CC_LONG)(n < (int)sizeof tail ? n : (int)sizeof tail - 1));
+    vkd3d_shader_free_shader_code(&text);
+    u8 d[CC_SHA256_DIGEST_LENGTH]; CC_SHA256_Final(d, &h);
+    int len = snprintf(path, max, "%s", rt_user_data_dir());
+    mkdir(path, 0755);
+    len += snprintf(path + len, max - len, "/shadercache");
+    mkdir(path, 0755);
+    if (len + 2 * (int)sizeof d + 2 > (int)max) return 0;
+    path[len++] = '/';
+    for (size_t i = 0; i < sizeof d; i++) len += snprintf(path + len, max - len, "%02x", d[i]);
+    return 1;
+}
+// File: "WSC1", u32 message bytes, u32 code bytes, messages (with NUL), code.
+static int cache_load(const char *path, u64 out_code, u64 out_err) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    u32 head[3]; u8 *buf = NULL; int ok = 0;
+    if (fread(head, 1, sizeof head, f) == sizeof head && head[0] == 0x31435357u && head[1] < (1u << 24) && head[2] && head[2] < (1u << 26)) {
+        size_t n = (size_t)head[1] + head[2];
+        buf = malloc(n);
+        ok = buf && fread(buf, 1, n, f) == n && fgetc(f) == EOF;
+        if (ok) { if (head[1]) put_blob(out_err, buf, head[1]); put_blob(out_code, buf + head[1], head[2]); }
+    }
+    free(buf); fclose(f);
+    return ok;
+}
+static void cache_store(const char *path, const char *messages, const void *code, size_t size) {
+    char tmp[1200]; snprintf(tmp, sizeof tmp, "%s.%d.%p", path, (int)getpid(), (void *)tmp);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return;
+    u32 head[3] = { 0x31435357u, messages && *messages ? (u32)strlen(messages) + 1 : 0, (u32)size };
+    int ok = fwrite(head, 1, sizeof head, f) == sizeof head && fwrite(messages ? messages : "", 1, head[1], f) == head[1]
+             && fwrite(code, 1, size, f) == size;
+    if (fclose(f)) ok = 0;
+    if (!ok || rename(tmp, path)) unlink(tmp);      // rename is atomic: readers see a whole file or none
+}
+
 static u32 compile(Ctx *c, const void *src, size_t size, const char *name, u64 defines, u64 include,
                    const char *entry, const char *target, u32 flags1, u32 flags2, u64 out_code, u64 out_err) {
     (void)flags2;
@@ -147,11 +203,19 @@ static u32 compile(Ctx *c, const void *src, size_t size, const char *name, u64 d
     ci.log_level = VKD3D_SHADER_LOG_INFO; ci.source_name = name ? name : "<anonymous>";
 
     struct vkd3d_shader_code code = { 0 }; char *messages = NULL;
+    char cached[1100];
+    int use_cache = cache_path(&ci, entry, target, flags1, cached, sizeof cached);
+    if (use_cache && cache_load(cached, out_code, out_err)) {
+        if (getenv("WINTOMAC_VERBOSE")) rt_log("D3DCompile(%s, %s): from the cache", entry ? entry : "?", target);
+        free(macros);
+        return S_OK;
+    }
     int r = vkd3d_shader_compile(&ci, &code, &messages);
     if ((flags1 & D3DCOMPILE_WARNINGS_ARE_ERRORS) && r >= 0 && messages && strstr(messages, "warning")) r = VKD3D_ERROR;
     if (messages && *messages) put_blob(out_err, messages, strlen(messages) + 1);
     if (rt_trace_enabled() || (r < 0 && getenv("WINTOMAC_VERBOSE")))
         rt_log("D3DCompile(%s, %s, %s) = %d%s%s", name ? name : "?", entry ? entry : "?", target, r, messages ? "\n" : "", messages ? messages : "");
+    if (use_cache && r >= 0) cache_store(cached, messages, code.code, code.size);
     vkd3d_shader_free_messages(messages);
     free(macros);
     if (r < 0) return E_FAIL;
