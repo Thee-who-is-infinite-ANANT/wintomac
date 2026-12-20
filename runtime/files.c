@@ -146,7 +146,7 @@ static int fd_of(u64 h) { intptr_t fd; return rt_handle_get(h, H_FILE, &fd) ? (i
 SHIM(SetFilePointerEx) {  // (h, i64 dist, *newpos, method)
     int fd = fd_of(A1); if (fd < 0) RET(0);
     off_t r = lseek(fd, (off_t)(i64)A2, (int)(u32)A4);
-    if (r < 0) RET(0);
+    if (r < 0) { rt_set_last_error(131); RET(0); }   // ERROR_NEGATIVE_SEEK
     if (A3) ST64(A3, (u64)r);
     RET(1);
 }
@@ -154,7 +154,7 @@ SHIM(SetFilePointer) {  // (h, i32 lo, *i32 hi, method)
     int fd = fd_of(A1); if (fd < 0) RET(0xFFFFFFFF);
     i64 d = (i64)(i32)A2; if (A3) d = (i64)(((u64)LD32(A3) << 32) | (u32)A2);
     off_t r = lseek(fd, (off_t)d, (int)(u32)A4);
-    if (r < 0) RET(0xFFFFFFFF);
+    if (r < 0) { rt_set_last_error(131); RET(0xFFFFFFFF); }
     if (A3) ST32(A3, (u32)((u64)r >> 32));
     RET((u32)r);
 }

@@ -1,0 +1,50 @@
+CreateDirectoryA("Assets", NULL) -> 1, 0
+CreateDirectoryA("assets", NULL) -> 0, 183
+CreateDirectoryA("Assets\\Textures\\x", NULL) -> 0, 3
+CreateDirectoryA("Assets\\Textures", NULL) -> 1, 0
+GetFileAttributesA("ASSETS\\TEXTURES\\BRICK.dds") != INVALID_FILE_ATTRIBUTES -> 1, 0
+GetFileAttributesA("assets\\textures\\none") != INVALID_FILE_ATTRIBUTES -> 0, 2
+GetFileAttributesA("nodir\\x\\y") != INVALID_FILE_ATTRIBUTES -> 0, 3
+assets\textures\*: Brick.DDS readme stone.dds (18)
+Assets\Textures\*.dds: Brick.DDS stone.dds (18)
+Assets\Textures\*.*: Brick.DDS readme stone.dds (18)
+Assets\Textures\b?ick.*: Brick.DDS (18)
+Assets\Textures\*.png: none 2
+Assets\*: Textures/ (18)
+Assets\Textures\stone.dds: stone.dds (18)
+Nope\*: none 3
+CreateDirectoryA("Assets\\Textures", NULL) -> 0, 183
+RemoveDirectoryA("Assets\\Textures") -> 0, 145
+DeleteFileA("Assets\\Textures") -> 0, 5
+DeleteFileA("Assets\\missing") -> 0, 2
+h != INVALID_HANDLE_VALUE -> 1, 0
+GetFileSizeEx(h, &size) -> 1, 0
+size 10
+SetFilePointerEx(h, move, &pos, FILE_END) -> 1, 0
+pos 6
+ReadFile(h, buf, sizeof buf, &n, NULL) -> 1, 0
+read 4 rick
+ReadFile(h, buf, sizeof buf, &n, NULL) -> 1, 0
+read 0
+SetFilePointerEx(h, move, &pos, FILE_BEGIN) -> 0, 131
+WriteFile(h, "x", 1, &n, NULL) -> 0, 5
+GetFileInformationByHandle(h, &bi) -> 1, 0
+info 10 dir 0 links 1
+GetFileInformationByHandleEx(h, FileStandardInfo, &st, sizeof st) -> 1, 0
+std 10 0
+GetFileType(h) -> 1, 0
+CreateFileA("Assets\\Textures\\Brick.dds", GENERIC_READ, 0, NULL, CREATE_NEW, 0, NULL) != INVALID_HANDLE_VALUE -> 0, 80
+CopyFileA("Assets\\Textures\\stone.dds", "Assets\\copy.dds", TRUE) -> 1, 0
+CopyFileA("Assets\\Textures\\stone.dds", "Assets\\copy.dds", TRUE) -> 0, 80
+MoveFileA("Assets\\copy.dds", "Assets\\Textures\\stone.dds") -> 0, 183
+MoveFileExA("Assets\\copy.dds", "Assets\\Textures\\stone.dds", MOVEFILE_REPLACE_EXISTING) -> 1, 0
+MoveFileA("Assets\\Textures", "Assets\\Images") -> 1, 0
+Assets\Images\*: Brick.DDS readme stone.dds (18)
+GetFullPathNameA("Assets\\Images\\..\\.\\Images/readme", sizeof full, full, &name) != 0 -> 1, 0
+tail Assets\Images\readme name readme
+DeleteFileA("assets\\images\\BRICK.DDS") -> 1, 0
+DeleteFileA("Assets\\Images\\stone.dds") -> 1, 0
+DeleteFileA("Assets\\Images\\readme") -> 1, 0
+RemoveDirectoryA("Assets\\Images") -> 1, 0
+RemoveDirectoryA("Assets") -> 1, 0
+[exit=0]
