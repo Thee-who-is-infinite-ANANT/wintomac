@@ -1,0 +1,10 @@
+pool 1 min 1
+work 60
+read started 1
+io 1 bytes 100 first 10
+bind 1
+bound 1 bytes 50 first 20
+scatter 1 bytes 8192 1 41
+cpu sets 1 size 32
+memory 1 low 1
+[exit=0]

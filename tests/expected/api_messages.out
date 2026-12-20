@@ -1,0 +1,11 @@
+class 1
+window 1 is 1
+sent 8
+reply 42
+delivered 1f count 5
+timer 1
+ticked 1 killed 1
+quit 0 code 7
+userdata 1234
+destroyed 1 still 1
+[exit=0]

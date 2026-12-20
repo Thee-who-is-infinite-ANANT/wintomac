@@ -2,9 +2,11 @@
 // routines, and a few hints (prefetch, CPU sets) that games pass to the system.
 #include <pthread.h>
 #include <sched.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "win32.h"
@@ -188,7 +190,108 @@ SHIM(OfferVirtualMemory) { RET(0); }
 SHIM(SetThreadSelectedCpuSets) { RET(1); }   // macOS schedules threads itself
 SHIM(SetThreadInformation) { RET(1); }
 
+static ShimFn shim_fn(const char *name) {
+    extern const Shim shims_kernel32[], shims_threads[], shims_files[], shims_extra[], shims_extra2[], shims_misc[];
+    const Shim *t[] = { shims_kernel32, shims_threads, shims_files, shims_extra, shims_extra2, shims_misc };
+    for (unsigned i = 0; i < sizeof t / sizeof *t; i++) for (const Shim *s = t[i]; s->name; s++) if (!strcmp(s->name, name)) return s->fn;
+    return NULL;
+}
+static u64 call4(Ctx *c, const char *name, u64 a1, u64 a2, u64 a3, u64 a4) {
+    ShimFn f = shim_fn(name); if (!f) return 0;
+    u64 s1 = c->r[RCX], s2 = c->r[RDX], s3 = c->r[R8], s4 = c->r[R9];
+    c->r[RCX] = a1; c->r[RDX] = a2; c->r[R8] = a3; c->r[R9] = a4;
+    f(c);
+    u64 r = c->r[RAX];
+    c->r[RCX] = s1; c->r[RDX] = s2; c->r[R8] = s3; c->r[R9] = s4;
+    return r;
+}
+
+// ---- file completion callbacks (CreateThreadpoolIo, BindIoCompletionCallback) -------------------------------
+// A handle bound to a callback carries port 1 or 2 (no real handle has those values) with the target as its key.
+typedef struct { u64 cb, ctx; int pending; pthread_mutex_t m; pthread_cond_t cv; } TpIo;
+typedef struct { TpIo *io; u64 routine, ov; u32 bytes; } Done;
+static void *io_done(void *arg) {
+    Done *d = arg; Ctx *c = rt_foreign_ctx();
+    if (d->io) {
+        u64 a[6] = { 0, d->io->ctx, d->ov, 0, d->bytes, (u64)d->io };
+        rt_guest_call(c, d->io->cb, 6, a);
+        pthread_mutex_lock(&d->io->m); d->io->pending--; pthread_cond_broadcast(&d->io->cv); pthread_mutex_unlock(&d->io->m);
+    } else {
+        u64 a[3] = { 0, d->bytes, d->ov };
+        rt_guest_call(c, d->routine, 3, a);
+    }
+    free(d); return NULL;
+}
+void rt_io_callback(u64 port, u64 key, u32 bytes, u64 ov) {
+    Done *d = calloc(1, sizeof *d);
+    d->bytes = bytes; d->ov = ov;
+    if (port == 1) d->io = (TpIo *)key; else d->routine = key;
+    pthread_t th; pthread_create(&th, NULL, io_done, d); pthread_detach(th);
+}
+SHIM(CreateThreadpoolIo) {  // (file, callback, context, environment)
+    TpIo *io = calloc(1, sizeof *io); io->cb = A2; io->ctx = A3;
+    pthread_mutex_init(&io->m, NULL); pthread_cond_init(&io->cv, NULL);
+    rt_handle_set_port(A1, 1, (u64)io);
+    RET(io);
+}
+SHIM(StartThreadpoolIo) { TpIo *io = (TpIo *)A1; pthread_mutex_lock(&io->m); io->pending++; pthread_mutex_unlock(&io->m); RET(0); }
+SHIM(CancelThreadpoolIo) { TpIo *io = (TpIo *)A1; pthread_mutex_lock(&io->m); if (io->pending) io->pending--; pthread_cond_broadcast(&io->cv); pthread_mutex_unlock(&io->m); RET(0); }
+SHIM(WaitForThreadpoolIoCallbacks) { TpIo *io = (TpIo *)A1; pthread_mutex_lock(&io->m); while (io->pending) pthread_cond_wait(&io->cv, &io->m); pthread_mutex_unlock(&io->m); RET(0); }
+SHIM(CloseThreadpoolIo) { RET(0); }   // freed lazily: a running callback may hold it
+SHIM(BindIoCompletionCallback) { rt_handle_set_port(A1, 2, A2); RET(1); }
+
+// ---- scatter/gather: one 4 KB Windows page per segment ------------------------------------------------------
+static void scatter(Ctx *c, u64 h, u64 segs, u32 total, u64 ov, int writing) {
+    intptr_t fd;
+    if (!rt_handle_get(h, H_FILE, &fd) || !ov) { rt_set_last_error(87); RET(0); }
+    off_t at = (off_t)((u64)LD32(ov + 16) | (u64)LD32(ov + 20) << 32);
+    u32 done = 0;
+    for (int i = 0; done < total; i++) {
+        u64 page = LD64(segs + 8 * (u64)i);
+        u32 n = total - done < 4096 ? total - done : 4096;
+        ssize_t r = writing ? pwrite((int)fd, (void *)page, n, at + done) : pread((int)fd, (void *)page, n, at + done);
+        if (r <= 0) break;
+        done += (u32)r;
+        if ((u32)r < n) break;
+    }
+    ST64(ov, 0); ST64(ov + 8, done);
+    u64 key, port = rt_handle_port(h, &key);
+    if (LD64(ov + 24) & ~1ull) call4(c, "SetEvent", LD64(ov + 24) & ~1ull, 0, 0, 0);
+    if (port && !(LD64(ov + 24) & 1)) rt_iocp_post(port, done, key, ov);
+    RET(1);
+}
+SHIM(ReadFileScatter) { scatter(c, A1, A2, (u32)A3, AN(5), 0); }   // (file, segments, bytes, reserved, overlapped)
+SHIM(WriteFileGather) { scatter(c, A1, A2, (u32)A3, AN(5), 1); }
+
+// ---- processor sets, memory pressure, cycle counters ---------------------------------------------------------
+SHIM(GetSystemCpuSetInformation) {  // (info, length, *needed, process, flags): 32 bytes per logical processor
+    long n = sysconf(_SC_NPROCESSORS_ONLN); if (n < 1) n = 1; if (n > 64) n = 64;
+    if (A3) ST32(A3, (u32)n * 32);
+    if (!A1 || (u32)A2 < (u32)n * 32) { rt_set_last_error(122); RET(0); }
+    for (long i = 0; i < n; i++) {
+        u64 e = A1 + 32 * (u64)i;
+        memset((void *)e, 0, 32);
+        ST32(e, 32); ST32(e + 8, 256 + (u32)i); ST8(e + 14, (u8)i); ST8(e + 15, (u8)i);
+    }
+    RET(1);
+}
+SHIM(CreateMemoryResourceNotification) { RET(call4(c, "CreateEventA", 0, 1, (u32)A1 == 1, 0)); }   // signalled only for "high"
+SHIM(QueryMemoryResourceNotification) { if (A2) ST32(A2, call4(c, "WaitForSingleObject", A1, 0, 0, 0) == 0); RET(1); }
+static u64 cycles(clockid_t id) { struct timespec t; clock_gettime(id, &t); return ((u64)t.tv_sec * 1000000000ull + (u64)t.tv_nsec) * 3; }
+SHIM(QueryProcessCycleTime) { ST64(A2, cycles(CLOCK_PROCESS_CPUTIME_ID)); RET(1); }
+SHIM(QueryThreadCycleTime) { ST64(A2, cycles(CLOCK_THREAD_CPUTIME_ID)); RET(1); }
+SHIM(SetProcessWorkingSetSize) { RET(1); }
+SHIM(SetProcessWorkingSetSizeEx) { RET(1); }
+SHIM(CancelSynchronousIo) { rt_set_last_error(1168); RET(0); }
+SHIM(VirtualAllocExNuma) { RET(call4(c, "VirtualAlloc", A2, A3, A4, AN(5))); }   // (process, addr, size, type, protect, node)
+
 const Shim shims_engine[] = {
+    { NULL, "CreateThreadpoolIo", sh_CreateThreadpoolIo }, { NULL, "StartThreadpoolIo", sh_StartThreadpoolIo }, { NULL, "CancelThreadpoolIo", sh_CancelThreadpoolIo },
+    { NULL, "WaitForThreadpoolIoCallbacks", sh_WaitForThreadpoolIoCallbacks }, { NULL, "CloseThreadpoolIo", sh_CloseThreadpoolIo }, { NULL, "BindIoCompletionCallback", sh_BindIoCompletionCallback },
+    { NULL, "ReadFileScatter", sh_ReadFileScatter }, { NULL, "WriteFileGather", sh_WriteFileGather }, { NULL, "GetSystemCpuSetInformation", sh_GetSystemCpuSetInformation },
+    { NULL, "CreateMemoryResourceNotification", sh_CreateMemoryResourceNotification }, { NULL, "QueryMemoryResourceNotification", sh_QueryMemoryResourceNotification },
+    { NULL, "QueryProcessCycleTime", sh_QueryProcessCycleTime }, { NULL, "QueryThreadCycleTime", sh_QueryThreadCycleTime }, { NULL, "SetProcessWorkingSetSize", sh_SetProcessWorkingSetSize },
+    { NULL, "SetProcessWorkingSetSizeEx", sh_SetProcessWorkingSetSizeEx }, { NULL, "CancelSynchronousIo", sh_CancelSynchronousIo }, { NULL, "VirtualAllocExNuma", sh_VirtualAllocExNuma },
 #define E(n) { NULL, #n, sh_##n }
     E(QueueUserWorkItem), E(CreateTimerQueue), E(CreateTimerQueueTimer), E(DeleteTimerQueueTimer), E(DeleteTimerQueueEx),
     E(RegisterWaitForSingleObject), E(UnregisterWaitEx), E(UnregisterWait), E(InitializeSynchronizationBarrier),

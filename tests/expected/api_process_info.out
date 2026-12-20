@@ -1,0 +1,12 @@
+depth 4000
+popped 4000 sum 7998000 left 0
+exe 1 ends api_process_info.exe
+short 5 122
+from address 1
+version 1 major 0
+at least 7 1
+at least 99 0 1150
+computer 1
+user 1
+pid 1 tid 1
+[exit=0]

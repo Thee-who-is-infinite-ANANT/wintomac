@@ -161,11 +161,13 @@ static size_t module_path(u64 mod, char *out, size_t n) {
 }
 SHIM(GetModuleFileNameA) {  // (hmod, buf, size)
     char p[1100]; size_t n = module_path(A1, p, sizeof p), sz = (u32)A3;
-    if (!sz) RET(0); if (n >= sz) n = sz - 1; memcpy((void *)A2, p, n); ((char *)A2)[n] = 0; RET(n);
+    if (!sz) RET(0); if (n >= sz) { memcpy((void *)A2, p, sz - 1); ((char *)A2)[sz - 1] = 0; last_error = 122; RET(sz); }
+    memcpy((void *)A2, p, n); ((char *)A2)[n] = 0; last_error = 0; RET(n);
 }
 SHIM(GetModuleFileNameW) {
     char p[1100]; size_t n = module_path(A1, p, sizeof p), sz = (u32)A3;
-    if (!sz) RET(0); if (n >= sz) n = sz - 1; for (size_t i = 0; i < n; i++) ST16(A2 + 2 * i, (u8)p[i]); ST16(A2 + 2 * n, 0); RET(n);
+    if (!sz) RET(0); size_t full = n; if (n >= sz) n = sz - 1; for (size_t i = 0; i < n; i++) ST16(A2 + 2 * i, (u8)p[i]); ST16(A2 + 2 * n, 0);
+    last_error = full >= sz ? 122 : 0; RET(full >= sz ? sz : n);
 }
 
 void gfx_main_service(void);   // ps5_gfx.m: main-thread window work queued by other threads

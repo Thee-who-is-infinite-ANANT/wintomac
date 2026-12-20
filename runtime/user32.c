@@ -663,12 +663,61 @@ static int take_locked(u64 out, u64 hwnd, u32 lo, u32 hi, int remove) {
     }
     return 0;
 }
-SHIM(PeekMessageW) { pump(); RET(take(A1, A2, (u32)A3, (u32)A4, (int)(AN(5) & 1))); }
+// ---- window timers: WM_TIMER is made up when a message is asked for and no posted one is waiting ----------------
+#define MAX_TIMERS 64
+static struct { u64 hwnd, id, proc, due; u32 period; int used; } timers[MAX_TIMERS];
+static pthread_mutex_t timer_lock = PTHREAD_MUTEX_INITIALIZER;
+static int take_timer(u64 out, u64 hwnd, u32 lo, u32 hi, int remove) {
+    int found = 0;
+    u64 now = SDL_GetTicks();
+    pthread_mutex_lock(&timer_lock);
+    for (int i = 0; i < MAX_TIMERS && !found; i++) {
+        if (!timers[i].used || timers[i].due > now) continue;
+        if (timers[i].hwnd && !win_get(timers[i].hwnd)) { timers[i].used = 0; continue; }   // its window is gone
+        Msg m = { timers[i].hwnd, 0x113 /* WM_TIMER */, timers[i].id, timers[i].proc, (u32)now, 0, 0 };
+        if (!match(&m, hwnd, lo, hi)) continue;
+        if (out) write_msg(out, &m);
+        if (remove) timers[i].due = now + timers[i].period;
+        found = 1;
+    }
+    pthread_mutex_unlock(&timer_lock);
+    return found;
+}
+static int take_any(u64 out, u64 hwnd, u32 lo, u32 hi, int remove) {
+    return take(out, hwnd, lo, hi, remove) || take_timer(out, hwnd, lo, hi, remove);
+}
+SHIM(SetTimer) {  // (hwnd, id, ms, proc) -> the id (a new one when there is no window)
+    static u64 next_id = 0x1000;
+    u64 result = 0;
+    u32 ms = (u32)A3 < 10 ? 10 : (u32)A3;          // USER_TIMER_MINIMUM
+    pthread_mutex_lock(&timer_lock);
+    int slot = -1;
+    for (int i = 0; i < MAX_TIMERS; i++) {
+        if (timers[i].used && timers[i].hwnd == A1 && timers[i].id == A2) { slot = i; break; }
+        if (!timers[i].used && slot < 0) slot = i;
+    }
+    if (slot >= 0) {
+        u64 id = A1 || (timers[slot].used && A2) ? A2 : next_id++;
+        timers[slot].hwnd = A1; timers[slot].id = id; timers[slot].proc = A4; timers[slot].period = ms;
+        timers[slot].due = SDL_GetTicks() + ms; timers[slot].used = 1;
+        result = A1 ? (A2 ? A2 : 1) : id;
+    }
+    pthread_mutex_unlock(&timer_lock);
+    RET(result);
+}
+SHIM(KillTimer) {  // (hwnd, id)
+    int found = 0;
+    pthread_mutex_lock(&timer_lock);
+    for (int i = 0; i < MAX_TIMERS; i++) if (timers[i].used && timers[i].hwnd == A1 && timers[i].id == A2) { timers[i].used = 0; found = 1; }
+    pthread_mutex_unlock(&timer_lock);
+    RET(found);
+}
+SHIM(PeekMessageW) { pump(); RET(take_any(A1, A2, (u32)A3, (u32)A4, (int)(AN(5) & 1))); }
 SHIM(PeekMessageA) { sh_PeekMessageW(c); }
 SHIM(GetMessageW) {
     for (;;) {
         pump();
-        if (take(A1, A2, (u32)A3, (u32)A4, 1)) RET(LD32(A1 + 8) != WM_QUIT);
+        if (take_any(A1, A2, (u32)A3, (u32)A4, 1)) RET(LD32(A1 + 8) != WM_QUIT);
         SDL_WaitEventTimeout(NULL, 10);
     }
 }
@@ -677,6 +726,11 @@ SHIM(WaitMessage) { SDL_WaitEventTimeout(NULL, 10); RET(1); }
 SHIM(TranslateMessage) { RET(0); }  // WM_CHAR comes from SDL text input instead
 SHIM(DispatchMessageW) {
     u64 m = A1; Win *w = win_get(LD64(m));
+    if (LD32(m + 8) == 0x113 && LD64(m + 24)) {      // a timer with its own callback
+        u64 args[4] = { LD64(m), 0x113, LD64(m + 16), (u32)SDL_GetTicks() };
+        rt_guest_call(c, LD64(m + 24), 4, args);
+        RET(0);
+    }
     if (!w) RET(0);
     RET(send(c, w, LD32(m + 8), LD64(m + 16), LD64(m + 24)));
 }
@@ -709,6 +763,7 @@ static u32 msg_wait(u32 n, u64 handles, int all, u32 ms, u32 mask) {
         if (raw && (mask & 0x0400)) return n;                                // QS_RAWINPUT
         pthread_mutex_lock(&qlock); int msgs = qhead != qtail || quit_posted; pthread_mutex_unlock(&qlock);
         if (msgs && (mask & ~0x0400u)) return n;
+        if ((mask & 0x0010) && take_timer(0, 0, 0, 0, 0)) return n;           // QS_TIMER
         if (ms != 0xFFFFFFFF && SDL_GetTicks() - start >= ms) return 0x102;  // WAIT_TIMEOUT
         if (pthread_main_np()) SDL_WaitEventTimeout(NULL, 2);
         else {
@@ -864,8 +919,6 @@ SHIM(InvalidateRect) { RET(1); }
 SHIM(GetStockObject) { RET(0x30000 + (u32)A1); }
 SHIM(SetRect) { ST32(A1, (u32)A2); ST32(A1 + 4, (u32)A3); ST32(A1 + 8, (u32)A4); ST32(A1 + 12, (u32)AN(5)); RET(1); }
 SHIM(OffsetRect) { for (int i = 0; i < 4; i++) ST32(A1 + 4 * i, LD32(A1 + 4 * i) + (u32)(i & 1 ? A3 : A2)); RET(1); }
-SHIM(SetTimer) { RET(A2 ? A2 : 1); }
-SHIM(KillTimer) { RET(1); }
 // RAWINPUTDEVICE { u16 usagePage, usage; u32 flags; HWND target } (16 bytes)
 SHIM(RegisterRawInputDevices) {
     for (u32 i = 0; i < (u32)A2; i++) {

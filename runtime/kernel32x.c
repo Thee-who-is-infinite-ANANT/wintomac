@@ -1154,7 +1154,9 @@ SHIM(CreateIoCompletionPort) {  // (file, existing, key, threads)
     if (file) rt_handle_set_port(A1, port, A3);
     RET(port);
 }
+void rt_io_callback(u64 port, u64 key, u32 bytes, u64 ov);
 void rt_iocp_post(u64 port, u32 bytes, u64 key, u64 ov) {
+    if (port == 1 || port == 2) { rt_io_callback(port, key, bytes, ov); return; }
     intptr_t h; if (!rt_handle_get(port, H_IOCP, &h)) return;
     Port *p = (Port *)h; Pkt *k = calloc(1, sizeof *k); k->bytes = bytes; k->key = key; k->ov = ov;
     pthread_mutex_lock(&p->m); if (p->tail) p->tail->next = k; else p->head = k; p->tail = k; pthread_cond_signal(&p->cv); pthread_mutex_unlock(&p->m);
@@ -1219,8 +1221,19 @@ static void *timer_thread(void *arg) {
     pthread_mutex_unlock(&t->m);
     return NULL;
 }
+// Cleanup groups: the objects made with an environment naming the group, closed together.
+typedef struct TpMember { struct TpMember *next; u64 obj; int kind; } TpMember;   // 0 work, 1 timer, 2 wait
+typedef struct { TpMember *members; pthread_mutex_t m; } TpGroup;
+static void join_group(u64 env, u64 obj, int kind) {   // TP_CALLBACK_ENVIRON: CleanupGroup at +16
+    TpGroup *g = env ? (TpGroup *)LD64(env + 16) : NULL;
+    if (!g) return;
+    TpMember *m = calloc(1, sizeof *m); m->obj = obj; m->kind = kind;
+    pthread_mutex_lock(&g->m); m->next = g->members; g->members = m; pthread_mutex_unlock(&g->m);
+}
+
 SHIM(CreateThreadpoolTimer) {  // (cb, ctx, env)
     TpTimer *t = calloc(1, sizeof *t); t->cb = A1; t->ctx = A2; pthread_mutex_init(&t->m, NULL); pthread_cond_init(&t->cv, NULL);
+    join_group(A3, (u64)t, 1);
     RET(t);
 }
 SHIM(SetThreadpoolTimer) {  // (timer, FILETIME *due (NULL = cancel; negative = relative), period ms, window)
@@ -1275,7 +1288,7 @@ static void *wait_thread(void *arg) {
     pthread_mutex_unlock(&w->m);
     return NULL;
 }
-SHIM(CreateThreadpoolWait) { TpWait *w = calloc(1, sizeof *w); w->cb = A1; w->ctx = A2; pthread_mutex_init(&w->m, NULL); pthread_cond_init(&w->cv, NULL); RET(w); }
+SHIM(CreateThreadpoolWait) { TpWait *w = calloc(1, sizeof *w); w->cb = A1; w->ctx = A2; pthread_mutex_init(&w->m, NULL); pthread_cond_init(&w->cv, NULL); join_group(A3, (u64)w, 2); RET(w); }
 SHIM(SetThreadpoolWait) {  // (wait, handle (NULL = stop), FILETIME *timeout (NULL = infinite))
     TpWait *w = (TpWait *)A1; pthread_mutex_lock(&w->m); w->gen++;
     if (!A2) w->armed = 0;
@@ -1302,7 +1315,7 @@ static void *work_thread(void *arg) {
     }
     free(r); return NULL;
 }
-SHIM(CreateThreadpoolWork) { TpWork *w = calloc(1, sizeof *w); w->cb = A1; w->ctx = A2; pthread_mutex_init(&w->m, NULL); pthread_cond_init(&w->cv, NULL); RET(w); }
+SHIM(CreateThreadpoolWork) { TpWork *w = calloc(1, sizeof *w); w->cb = A1; w->ctx = A2; pthread_mutex_init(&w->m, NULL); pthread_cond_init(&w->cv, NULL); join_group(A3, (u64)w, 0); RET(w); }
 SHIM(SubmitThreadpoolWork) {
     TpWork *w = (TpWork *)A1; TpRun *r = calloc(1, sizeof *r); r->w = w;
     pthread_mutex_lock(&w->m); w->pending++; pthread_mutex_unlock(&w->m);
@@ -1314,6 +1327,25 @@ SHIM(TrySubmitThreadpoolCallback) { TpRun *r = calloc(1, sizeof *r); r->cb = A1;
 SHIM(CallbackMayRunLong) { RET(1); }
 SHIM(SetEventWhenCallbackReturns) { call4(c, "SetEvent", A2, 0, 0, 0); RET(0); }
 SHIM(ReleaseMutexWhenCallbackReturns) { call4(c, "ReleaseMutex", A2, 0, 0, 0); RET(0); }
+
+SHIM(CreateThreadpoolCleanupGroup) { TpGroup *g = calloc(1, sizeof *g); pthread_mutex_init(&g->m, NULL); RET(g); }
+SHIM(CloseThreadpoolCleanupGroupMembers) {  // (group, cancelPending, context): waits for what is running
+    TpGroup *g = (TpGroup *)A1;
+    pthread_mutex_lock(&g->m); TpMember *m = g->members; g->members = NULL; pthread_mutex_unlock(&g->m);
+    while (m) {
+        TpMember *next = m->next;
+        if (m->kind == 0) { TpWork *w = (TpWork *)m->obj; pthread_mutex_lock(&w->m); while (w->pending) pthread_cond_wait(&w->cv, &w->m); pthread_mutex_unlock(&w->m); }
+        else if (m->kind == 1) { TpTimer *t = (TpTimer *)m->obj; pthread_mutex_lock(&t->m); t->armed = 0; t->closed = 1; pthread_cond_broadcast(&t->cv); while (t->running) pthread_cond_wait(&t->cv, &t->m); pthread_mutex_unlock(&t->m); }
+        else { TpWait *w = (TpWait *)m->obj; pthread_mutex_lock(&w->m); w->armed = 0; w->closed = 1; pthread_cond_broadcast(&w->cv); while (w->running) pthread_cond_wait(&w->cv, &w->m); pthread_mutex_unlock(&w->m); }
+        free(m); m = next;
+    }
+    RET(0);
+}
+SHIM(CloseThreadpoolCleanupGroup) { free((void *)A1); RET(0); }
+SHIM(CreateThreadpool) { RET(calloc(1, 8)); }          // every callback gets its own host thread, so limits don't apply
+SHIM(CloseThreadpool) { RET(0); }
+SHIM(SetThreadpoolThreadMaximum) { RET(0); }
+SHIM(SetThreadpoolThreadMinimum) { RET(1); }
 
 const Shim shims_kernel32x[] = {
 #define E(n) { NULL, #n, sh_##n },
@@ -1361,7 +1393,8 @@ const Shim shims_kernel32x[] = {
     E(CreateThreadpoolTimer) E(SetThreadpoolTimer) E(SetThreadpoolTimerEx) E(IsThreadpoolTimerSet) E(WaitForThreadpoolTimerCallbacks)
     E(CloseThreadpoolTimer) E(CreateThreadpoolWait) E(SetThreadpoolWait) E(WaitForThreadpoolWaitCallbacks) E(CloseThreadpoolWait)
     E(FreeLibraryWhenCallbackReturns) E(CreateThreadpoolWork) E(SubmitThreadpoolWork) E(WaitForThreadpoolWorkCallbacks) E(CloseThreadpoolWork)
-    E(TrySubmitThreadpoolCallback) E(CallbackMayRunLong) E(SetEventWhenCallbackReturns) E(ReleaseMutexWhenCallbackReturns)
+    E(TrySubmitThreadpoolCallback) E(CallbackMayRunLong) E(CreateThreadpoolCleanupGroup) E(CloseThreadpoolCleanupGroupMembers)
+    E(CloseThreadpoolCleanupGroup) E(CreateThreadpool) E(CloseThreadpool) E(SetThreadpoolThreadMaximum) E(SetThreadpoolThreadMinimum) E(SetEventWhenCallbackReturns) E(ReleaseMutexWhenCallbackReturns)
     { NULL, "GetModuleInformation", sh_K32GetModuleInformation }, { NULL, "EnumProcessModules", sh_K32EnumProcessModules },
     { NULL, "GetModuleBaseNameW", sh_K32GetModuleBaseNameW }, { NULL, "GetModuleBaseNameA", sh_K32GetModuleBaseNameA },
     { NULL, "GetModuleFileNameExW", sh_K32GetModuleFileNameExW }, { NULL, "GetModuleFileNameExA", sh_K32GetModuleFileNameExA },

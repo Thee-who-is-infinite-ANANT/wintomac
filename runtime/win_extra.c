@@ -129,8 +129,23 @@ SHIM(MulDiv) {
 SHIM(VerSetConditionMask) { u64 m = A1; u32 type = (u32)A2; u8 cond = (u8)A3;
     for (int i = 0; i < 8; i++) if (type & (1u << i)) m |= (u64)(cond & 7) << (i * 3);
     RET(m); }
-SHIM(VerifyVersionInfoW) { RET(1); }   // we present as a current Windows 10/11
-SHIM(VerifyVersionInfoA) { RET(1); }
+// We present as Windows 10 build 19045: a requirement is checked against that, most significant field first.
+static int version_ok(u64 info, u32 types, u64 mask, int wide) {
+    u32 sp = 20 + (wide ? 256 : 128);
+    struct { u32 bit; u64 have, want; } f[] = {
+        { 0x02, 10, LD32(info + 4) }, { 0x01, 0, LD32(info + 8) }, { 0x04, 19045, LD32(info + 12) },
+        { 0x20, 0, LD16(info + sp) }, { 0x10, 0, LD16(info + sp + 2) },
+    };
+    int cond = 0, order = 0;
+    for (int i = 0; i < 5; i++) {
+        if (!(types & f[i].bit)) continue;
+        for (int b = 0; b < 8 && !cond; b++) if (f[i].bit == 1u << b) cond = (int)(mask >> (3 * b) & 7);
+        if (!order && f[i].have != f[i].want) order = f[i].have > f[i].want ? 1 : -1;
+    }
+    switch (cond) { case 1: return order == 0; case 2: return order > 0; case 3: return order >= 0; case 4: return order < 0; case 5: return order <= 0; default: return 1; }
+}
+SHIM(VerifyVersionInfoW) { if (version_ok(A1, (u32)A2, A3, 1)) RET(1); rt_set_last_error(1150); RET(0); }   // ERROR_OLD_WIN_VERSION
+SHIM(VerifyVersionInfoA) { if (version_ok(A1, (u32)A2, A3, 0)) RET(1); rt_set_last_error(1150); RET(0); }
 SHIM(GetEnvironmentStringsW) {
     size_t n = 1; for (char **e = environ; *e; e++) n += strlen(*e) + 1;
     u16 *w = calloc(n, 2), *p = w;
