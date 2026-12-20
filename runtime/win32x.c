@@ -992,8 +992,14 @@ SHIM(WindowsDeleteString) { RET(0); }
 SHIM(RoOriginateLanguageException) { RET(0); }
 SHIM(RoOriginateErrorW) { RET(0); }
 
+// Media Foundation: there is no video playback yet. Starting it succeeds (Unreal's movie player asserts that it does);
+// creating media objects is not provided, so nothing gets further than that.
+SHIM(MFStartup) { RET(0); }
+SHIM(MFShutdown) { RET(0); }
+
 const Shim shims_win32x[] = {
 #define E(n) { NULL, #n, sh_##n },
+    E(MFStartup) E(MFShutdown)
     E(MapWindowPoints) E(GetAncestor) E(IsChild) E(GetWindow) E(GetTopWindow) E(GetNextWindow) E(EnumChildWindows) E(EnumThreadWindows)
     E(FindWindowW) E(FindWindowA) E(FindWindowExW) E(FindWindowExA) E(WindowFromPoint) E(ChildWindowFromPoint) E(ChildWindowFromPointEx)
     E(RealChildWindowFromPoint) E(BringWindowToTop) E(GetCursor) E(CreateCursor) E(GetCursorInfo) E(GetIconInfo) E(GetIconInfoExW)

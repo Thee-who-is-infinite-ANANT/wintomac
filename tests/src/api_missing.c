@@ -16,7 +16,8 @@ int main(void) {
     printf("dwmapi: %08lx\n", (unsigned long)DwmGetCompositionTimingInfo(NULL, &timing));
     MIB_TCPSTATS tcp;
     printf("iphlpapi: %lu\n", GetTcpStatistics(&tcp));
-    printf("mfplat: %08lx\n", (unsigned long)MFStartup(MF_VERSION, 0));
+    IMFAttributes *attrs = NULL;
+    printf("mfplat: %08lx\n", (unsigned long)MFCreateAttributes(&attrs, 1));
     puts("still running");
     return 0;
 }

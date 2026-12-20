@@ -14,5 +14,15 @@ int main(void) {
     GetSystemInfo(&si);
     printf("threads per core > 0: %d\n", per_core > 0);
     printf("logical processors match GetSystemInfo: %d\n", logical == si.dwNumberOfProcessors);
+    __cpuid(0x80000006, a, b, c, d);
+    unsigned line = c & 0xff;
+    printf("cache line size is a power of two: %d\n", line && !(line & (line - 1)));
+    CRITICAL_SECTION cs;
+    InitializeCriticalSection(&cs);
+    SetCriticalSectionSpinCount(&cs, 4000);
+    EnterCriticalSection(&cs);
+    LeaveCriticalSection(&cs);
+    DeleteCriticalSection(&cs);
+    printf("spin count set\n");
     return 0;
 }

@@ -86,6 +86,24 @@ SHIM(GetCurrentThread) { RET((u64)-2); }
 // Modules: the exe is the only real image. Any named DLL gets a pseudo module handle so that
 // GetProcAddress(GetModuleHandle("kernel32"), "Foo") can resolve to our shim for Foo.
 #define PSEUDO_MODULE 0x7ffe00000000ull
+// Some libraries are used by ordinal (XInput, XAudio2, Winsock, OLE Automation). Their pretend modules get a handle
+// each, so that GetProcAddress(handle, ordinal) knows which library's numbering applies.
+static const char *const by_ordinal[] = { "xinput1_1", "xinput1_2", "xinput1_3", "xinput1_4", "xinput9_1_0", "xaudio2_8",
+                                          "xaudio2_9", "xaudio2_9redist", "ws2_32", "wsock32", "oleaut32", "comctl32" };
+#define NBYORDINAL (sizeof by_ordinal / sizeof *by_ordinal)
+static u64 pseudo_handle(const char *name) {
+    const char *base = name;
+    for (const char *p = name; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
+    size_t n = strlen(base);
+    if (n > 4 && !strcasecmp(base + n - 4, ".dll")) n -= 4;
+    for (size_t i = 0; i < NBYORDINAL; i++)
+        if (strlen(by_ordinal[i]) == n && !strncasecmp(base, by_ordinal[i], n)) return PSEUDO_MODULE + 0x10000 * (i + 1);
+    return PSEUDO_MODULE;
+}
+static const char *pseudo_name(u64 mod) {   // the library a handle from pseudo_handle stands for
+    u64 i = (mod - PSEUDO_MODULE) / 0x10000;
+    return mod > PSEUDO_MODULE && !(mod & 0xFFFF) && i <= NBYORDINAL ? by_ordinal[i - 1] : NULL;
+}
 static u64 wide_to_ascii(u64 w, char *out, size_t n) {
     size_t i = 0; for (; i + 1 < n && LD16(w + 2 * i); i++) out[i] = (char)LD16(w + 2 * i); out[i] = 0; return i;
 }
@@ -94,7 +112,7 @@ static u64 mod_handle(const char *name) {   // GetModuleHandle: a recompiled DLL
     u64 h = rt_module_handle(name);
     if (h) return h;
     if (rt_module_is_recompiled(name)) { last_error = 126; return 0; }   // ERROR_MOD_NOT_FOUND
-    return PSEUDO_MODULE;
+    return pseudo_handle(name);
 }
 SHIM(GetModuleHandleA) { RET(A1 ? mod_handle((const char *)A1) : rt_image_base); }
 SHIM(GetModuleHandleW) { if (!A1) RET(rt_image_base); char b[260]; wide_to_ascii(A1, b, sizeof b); RET(mod_handle(b)); }
@@ -133,7 +151,7 @@ static u64 load_library(const char *name) {
         rt_log("LoadLibrary(%s): not recompiled with this program; add it to the recompile command (tools/ps5_deps.py)", name);
         last_error = 126; return 0;   // ERROR_MOD_NOT_FOUND
     }
-    return h ? h : PSEUDO_MODULE;
+    return h ? h : pseudo_handle(name);
 }
 SHIM(LoadLibraryA) { RET(load_library((const char *)A1)); }
 SHIM(LoadLibraryW) { char b[260]; wide_to_ascii(A1, b, sizeof b); RET(load_library(b)); }
@@ -144,7 +162,12 @@ SHIM(DisableThreadLibraryCalls) { RET(1); }
 SHIM(GetProcAddress) {
     u64 mod = A1, t = 0;
     const char *name = A2 >= 0x10000 ? (const char *)A2 : NULL;
-    int ours = mod != PSEUDO_MODULE && rt_module_path(mod);
+    const char *pretend = pseudo_name(mod);
+    if (!name && pretend) {
+        const char *rt_ordinal_name(const char *dll, u16 ord);
+        name = rt_ordinal_name(pretend, (u16)A2);
+    }
+    int ours = !pretend && mod != PSEUDO_MODULE && rt_module_path(mod);
     if (ours) t = rt_module_export(mod, name, name ? 0 : (u16)A2);
     // Wine's data export: a variable holding the unix-call dispatcher (runtime/dxmt.c)
     if (!t && name && !strcmp(name, "__wine_unix_call_dispatcher")) {
@@ -274,6 +297,7 @@ static pthread_mutex_t *cs_mutex(u64 cs) {
 pthread_mutex_t *rt_cs_mutex(u64 cs) { return cs_mutex(cs); }   // for SleepConditionVariableCS
 SHIM(InitializeCriticalSection) { memset((void *)A1, 0, 40); cs_mutex(A1); RET(0); }
 SHIM(InitializeCriticalSectionAndSpinCount) { memset((void *)A1, 0, 40); cs_mutex(A1); RET(1); }
+SHIM(SetCriticalSectionSpinCount) { RET(0); }   // no spinning here; the previous count
 SHIM(InitializeCriticalSectionEx) { memset((void *)A1, 0, 40); cs_mutex(A1); RET(1); }
 SHIM(EnterCriticalSection) { pthread_mutex_lock(cs_mutex(A1)); RET(0); }
 SHIM(TryEnterCriticalSection) { RET(pthread_mutex_trylock(cs_mutex(A1)) == 0); }
@@ -286,8 +310,24 @@ SHIM(DeleteCriticalSection) {
 
 // TLS: TEB.TlsSlots[64] at +0x1480.
 static u64 tls_used;
-SHIM(TlsAlloc) { for (int i = 0; i < 64; i++) if (!(tls_used >> i & 1)) { tls_used |= 1ull << i; RET(i); } RET(0xFFFFFFFF); }
-SHIM(TlsFree) { u32 i = (u32)A1; if (i < 64) tls_used &= ~(1ull << i); RET(1); }
+static pthread_mutex_t tls_lock = PTHREAD_MUTEX_INITIALIZER;
+SHIM(TlsAlloc) {
+    u32 slot = 0xFFFFFFFF;
+    pthread_mutex_lock(&tls_lock);
+    for (int i = 0; i < 64; i++) if (!(tls_used >> i & 1)) { tls_used |= 1ull << i; slot = i; break; }
+    pthread_mutex_unlock(&tls_lock);
+    RET(slot);
+}
+SHIM(TlsFree) {   // Windows empties the slot in every thread: the next TlsAlloc of it must read as 0 everywhere
+    u32 i = (u32)A1;
+    if (i >= 64) RET(0);
+    extern void rt_clear_tls_slot(u32);
+    pthread_mutex_lock(&tls_lock);
+    rt_clear_tls_slot(i);
+    tls_used &= ~(1ull << i);
+    pthread_mutex_unlock(&tls_lock);
+    RET(1);
+}
 SHIM(TlsGetValue) { u32 i = (u32)A1; last_error = 0; RET(i < 64 ? LD64(c->gs_base + 0x1480 + 8 * i) : 0); }
 SHIM(TlsSetValue) { u32 i = (u32)A1; if (i >= 64) RET(0); ST64(c->gs_base + 0x1480 + 8 * i, A2); RET(1); }
 
@@ -485,7 +525,7 @@ const Shim shims_kernel32[] = {
     E(Sleep), E(QueryPerformanceCounter), E(QueryPerformanceFrequency), E(GetTickCount),
     E(GetTickCount64), E(GetSystemTimeAsFileTime), E(GetProcessHeap), E(GetProcessHeaps), E(HeapAlloc), E(HeapFree),
     E(HeapReAlloc), E(IsDebuggerPresent), E(IsProcessorFeaturePresent),
-    E(InitializeCriticalSection), E(InitializeCriticalSectionAndSpinCount), E(InitializeCriticalSectionEx),
+    E(InitializeCriticalSection), E(InitializeCriticalSectionAndSpinCount), E(InitializeCriticalSectionEx), E(SetCriticalSectionSpinCount),
     E(EnterCriticalSection), E(TryEnterCriticalSection), E(LeaveCriticalSection), E(DeleteCriticalSection),
     E(TlsAlloc), E(TlsFree), E(TlsGetValue), E(TlsSetValue),
     E(VirtualQuery), E(VirtualProtect), E(VirtualAlloc), E(VirtualFree),

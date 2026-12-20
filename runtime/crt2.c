@@ -1173,13 +1173,13 @@ SHIM(__std_exception_copy) {  // (const data *src, data *dst)
 SHIM(__std_exception_destroy) { if (LD8(A1 + 8)) free((void *)LD64(A1)); ST64(A1, 0); ST8(A1 + 8, 0); RET(0); }
 SHIM(__std_terminate) { die("std::terminate"); }
 SHIM(_purecall) { die("pure virtual function call"); }
-SHIM(__std_type_info_compare) { if (A1 == A2) RET(0); RET((u32)strcmp((char *)(A1 + 17), (char *)(A2 + 17))); }   // type_info { vptr, undecorated*, char decorated[] }
-SHIM(__std_type_info_hash) { u64 h = 0xcbf29ce484222325ull; for (const u8 *p = (const u8 *)(A1 + 17); *p; p++) { h ^= *p; h *= 0x100000001b3ull; } RET(h); }
+SHIM(__std_type_info_compare) { if (A1 == A2) RET(0); RET((u32)strcmp((char *)(A1 + 9), (char *)(A2 + 9))); }   // data is type_info+8: { undecorated*, char decorated[] }
+SHIM(__std_type_info_hash) { u64 h = 0xcbf29ce484222325ull; for (const u8 *p = (const u8 *)(A1 + 9); *p; p++) { h ^= *p; h *= 0x100000001b3ull; } RET(h); }
 SHIM(__std_type_info_destroy_list) { RET(0); }
 // Undecorate ".?AVFoo@ns@@" -> "class ns::Foo" (enough for type names in messages; templates keep their raw form).
-SHIM(__std_type_info_name) {  // (type_info*, __type_info_node*)
-    u64 cached = LD64(A1 + 8); if (cached) RET(cached);
-    const char *d = (const char *)(A1 + 16); char out[1024] = "";
+SHIM(__std_type_info_name) {  // (__std_type_info_data*, __type_info_node*)
+    u64 cached = LD64(A1); if (cached) RET(cached);
+    const char *d = (const char *)(A1 + 8); char out[1024] = "";
     if (d[0] == '.' && d[1] == '?' && d[2] == 'A' && (d[3] == 'V' || d[3] == 'U' || d[3] == 'W')) {
         const char *kind = d[3] == 'V' ? "class " : d[3] == 'U' ? "struct " : "enum ";
         const char *p = d + 4; if (d[3] == 'W') p++;
@@ -1190,7 +1190,7 @@ SHIM(__std_type_info_name) {  // (type_info*, __type_info_node*)
     } else snprintf(out, sizeof out, "%s", d);
     char *s = strdup(out);
     u64 expect = 0;
-    if (!__atomic_compare_exchange_n((u64 *)(A1 + 8), &expect, (u64)s, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) { free(s); RET(expect); }
+    if (!__atomic_compare_exchange_n((u64 *)A1, &expect, (u64)s, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) { free(s); RET(expect); }
     RET(s);
 }
 SHIM(_CxxThrowException) {  // (object, ThrowInfo*): EH_EXCEPTION_NUMBER 0xE06D7363 with the x64 4-parameter record

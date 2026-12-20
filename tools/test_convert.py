@@ -44,7 +44,8 @@ def main():
         assert "[3/3] Compiling" in out and "Ready. Play it with:  wintomac play cpu-test" in out, out
         assert "STEP" not in out
         assert call("play", "CPU test").stdout == ("threads per core > 0: 1\n"
-                                                   "logical processors match GetSystemInfo: 1\n")
+                                                   "logical processors match GetSystemInfo: 1\n"
+                                                   "cache line size is a power of two: 1\nspin count set\n")
         assert "ready" in call("list").stdout
         out = call("--json", "convert", "cpu-test").stdout   # the app: marked lines
         assert "STEP 3/3" in out and "DONE " in out, out

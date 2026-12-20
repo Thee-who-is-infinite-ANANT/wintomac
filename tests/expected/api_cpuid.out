@@ -1,3 +1,5 @@
 threads per core > 0: 1
 logical processors match GetSystemInfo: 1
+cache line size is a power of two: 1
+spin count set
 [exit=0]

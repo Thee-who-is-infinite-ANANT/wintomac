@@ -1,0 +1,5 @@
+name: class ns::Shared
+cached: 1
+same type: 1, other type: 0
+hashes agree: 1
+[exit=0]

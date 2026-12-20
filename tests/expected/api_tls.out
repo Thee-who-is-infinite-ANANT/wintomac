@@ -1,0 +1,4 @@
+same slot again: 1
+main reads 0 from the new slot
+worker reads 0 from the new slot
+[exit=0]

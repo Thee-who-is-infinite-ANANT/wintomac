@@ -190,7 +190,8 @@ void rt_cpuid(Ctx *c) {
         a = 0; b = n; cc = (sub & 0xff) | (n ? (sub + 1) << 8 : 0); break;
     }
     case 0xd: if (sub == 0) { a = 7; b = 0x340; cc = 0x340; } break;                     // xcr0 x87|sse|avx, 832-byte area
-    case 0x80000000: a = 0x80000004; break;
+    case 0x80000000: a = 0x80000006; break;
+    case 0x80000006: cc = 0x02006040; break;   // L2: 512 KB, 8-way, 64-byte lines (engines assert the line size)
     case 0x80000001: cc = (1u<<0)|(1u<<5); d = (1u<<29)|(1u<<11)|(1u<<27); break;       // lahf, lzcnt / lm, syscall, rdtscp
     default: break;
     }
@@ -354,10 +355,18 @@ static void find_app_root(void) {
         for (size_t i = 0; i < sizeof layout / sizeof *layout; i++) found |= !strcasecmp(sl + 1, layout[i]);
         // CMake trees (build-x86_64/bin) keep data above the build folder; only taken after a layout folder
         if (exe_subdir[0]) found |= !strncasecmp(sl + 1, "build-", 6);
-        if (!found) return;
+        if (!found) {
+            // Unreal: <root>/<game>/Binaries/Win64 beside <root>/Engine. The engine takes the game's name from the folder
+            // above Binaries, so the root is one level up.
+            char engine[sizeof app_root + 8];
+            snprintf(engine, sizeof engine, "%.*s/Engine", (int)(sl - app_root), app_root);
+            struct stat st;
+            if (!exe_subdir[0] || stat(engine, &st) || !S_ISDIR(st.st_mode)) return;
+        }
         char rest[64]; snprintf(rest, sizeof rest, "%s", exe_subdir);
         if ((size_t)snprintf(exe_subdir, sizeof exe_subdir, "%s\\%s", sl + 1, rest) >= sizeof exe_subdir) return;
         *sl = 0;
+        if (!found) return;
     }
 }
 
@@ -501,7 +510,7 @@ static void map_image(Module *m, const char *path) {
 }
 
 // Exports that only exist by ordinal in the real DLLs.
-static const char *ordinal_name(const char *dll, u16 ord) {
+const char *rt_ordinal_name(const char *dll, u16 ord) {
     if (!strncasecmp(dll, "xinput", 6)) {
         if (ord == 2) return "XInputGetState";
         if (ord == 3) return "XInputSetState";
@@ -509,7 +518,7 @@ static const char *ordinal_name(const char *dll, u16 ord) {
         if (ord == 100) return "XInputGetStateEx";
         if (ord == 103) return "XInputPowerOffController";
     }
-    if (!strncasecmp(dll, "xaudio2_9", 9)) {
+    if (!strncasecmp(dll, "xaudio2_9", 9) || !strncasecmp(dll, "xaudio2_8", 9)) {
         static const char *const n[] = { 0, "XAudio2Create", "CreateAudioReverb", "CreateAudioVolumeMeter", 0, "X3DAudioCalculate", "X3DAudioInitialize" };
         return ord < sizeof n / sizeof *n ? n[ord] : NULL;
     }
@@ -529,7 +538,7 @@ static void bind_imports(Module *m) {
             if (!target) rt_log("%s: %s has no export %s", m->img->name, im->dll, im->name ? im->name : "(ordinal)");
         }
         if (!target) {
-            const char *nm = im->name ? im->name : ordinal_name(im->dll, im->ordinal);
+            const char *nm = im->name ? im->name : rt_ordinal_name(im->dll, im->ordinal);
             ShimFn fn = nm ? find_shim(im->dll, nm) : NULL;
             if (!fn) { fn = missing_handler(im->dll); missing++; if (getenv("WINTOMAC_VERBOSE")) rt_log("no shim: %s!%s", im->dll, im->name ? im->name : "(ordinal)"); }
             pthread_mutex_lock(&thunk_lock);
@@ -600,7 +609,22 @@ u64 rt_module_base_for(u64 addr, u64 *size) {
 
 // Static TLS (IMAGE_TLS_DIRECTORY64): each image with a TLS directory gets an index; every thread gets a copy
 // of the template, reachable through TEB.ThreadLocalStoragePointer (gs:[0x58]).
+// Every thread block (they are never freed), so that freeing a TLS slot can empty it in all of them.
+static pthread_mutex_t teb_lock = PTHREAD_MUTEX_INITIALIZER;
+static u64 *tebs;
+static size_t ntebs, captebs;
+
+void rt_clear_tls_slot(u32 i) {
+    pthread_mutex_lock(&teb_lock);
+    for (size_t t = 0; t < ntebs; t++) ST64(tebs[t] + 0x1480 + 8 * i, 0);
+    pthread_mutex_unlock(&teb_lock);
+}
+
 void rt_setup_thread_tls(u64 teb) {
+    pthread_mutex_lock(&teb_lock);
+    if (ntebs == captebs) { captebs = captebs ? 2 * captebs : 64; tebs = realloc(tebs, captebs * sizeof *tebs); }
+    tebs[ntebs++] = teb;
+    pthread_mutex_unlock(&teb_lock);
     u64 *slots = calloc(rt_nimages + 1, sizeof(u64));
     for (u64 i = 0; i < rt_nimages; i++) {
         const RtImage *im = &rt_images[i];

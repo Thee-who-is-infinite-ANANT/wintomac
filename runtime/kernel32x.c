@@ -1015,6 +1015,12 @@ SHIM(K32GetModuleInformation) {  // (proc, hmod, MODULEINFO*, cb): { base, u32 s
     ST64(A3, b); ST32(A3 + 8, module_size(b)); ST32(A3 + 12, 0); ST64(A3 + 16, b + LD32(b + lf + 24 + 16));
     RET(1);
 }
+SHIM(K32EnumProcesses) {  // (DWORD *ids, cb, *needed): no other Windows process exists, only this one
+    if (!A3) RET(0);
+    u32 bytes = (u32)A2 >= 4 ? 4 : 0;
+    if (bytes) ST32(A1, (u32)getpid());
+    ST32(A3, bytes); RET(1);
+}
 SHIM(K32GetPerformanceInfo) {  // PERFORMANCE_INFORMATION (104 bytes), sizes in pages
     u64 mem = 0; size_t s = sizeof mem; sysctlbyname("hw.memsize", &mem, &s, NULL, 0);
     u64 pg = 4096, tot = mem / pg, avail = tot / 2, p = A1;
@@ -1375,7 +1381,7 @@ const Shim shims_kernel32x[] = {
     E(FlushProcessWriteBuffers) E(InitOnceInitialize) E(InitOnceExecuteOnce)
     E(InitOnceBeginInitialize) E(InitOnceComplete) E(HeapCreate) E(HeapDestroy) E(HeapCompact) E(HeapValidate) E(HeapSetInformation)
     E(HeapQueryInformation) E(HeapLock) E(HeapUnlock) E(VirtualAllocEx) E(VirtualFreeEx) E(VirtualQueryEx) E(VirtualProtectEx)
-    E(GetLogicalProcessorInformation) E(GetLogicalProcessorInformationEx) E(K32EnumProcessModules) E(K32EnumProcessModulesEx)
+    E(GetLogicalProcessorInformation) E(GetLogicalProcessorInformationEx) E(K32EnumProcessModules) E(K32EnumProcessModulesEx) E(K32EnumProcesses)
     E(K32GetModuleBaseNameW) E(K32GetModuleBaseNameA) E(K32GetModuleFileNameExW) E(K32GetModuleFileNameExA) E(K32GetModuleInformation)
     E(K32GetPerformanceInfo) E(QueryFullProcessImageNameW) E(QueryFullProcessImageNameA) E(Module32FirstW) E(Module32NextW)
     E(Module32First) E(Module32Next) E(Thread32First) E(Thread32Next) E(AddDllDirectory) E(RemoveDllDirectory) E(SetDllDirectoryW)
@@ -1396,6 +1402,7 @@ const Shim shims_kernel32x[] = {
     E(TrySubmitThreadpoolCallback) E(CallbackMayRunLong) E(CreateThreadpoolCleanupGroup) E(CloseThreadpoolCleanupGroupMembers)
     E(CloseThreadpoolCleanupGroup) E(CreateThreadpool) E(CloseThreadpool) E(SetThreadpoolThreadMaximum) E(SetThreadpoolThreadMinimum) E(SetEventWhenCallbackReturns) E(ReleaseMutexWhenCallbackReturns)
     { NULL, "GetModuleInformation", sh_K32GetModuleInformation }, { NULL, "EnumProcessModules", sh_K32EnumProcessModules },
+    { NULL, "EnumProcesses", sh_K32EnumProcesses },
     { NULL, "GetModuleBaseNameW", sh_K32GetModuleBaseNameW }, { NULL, "GetModuleBaseNameA", sh_K32GetModuleBaseNameA },
     { NULL, "GetModuleFileNameExW", sh_K32GetModuleFileNameExW }, { NULL, "GetModuleFileNameExA", sh_K32GetModuleFileNameExA },
     { NULL, "GetPerformanceInfo", sh_K32GetPerformanceInfo },
