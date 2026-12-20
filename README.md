@@ -77,7 +77,7 @@ No agent? [Open an issue](.github/ISSUE_TEMPLATE/program-report.md) with what yo
 | **Game library** | the `wintomac` command and a SwiftUI app (below) | add, convert, play and remove tested with a test program |
 | **Runtime-generated code** | trace JIT, x86-64 → arm64 in `MAP_JIT` memory | 14–150x faster than its interpreter; 0.7–2.4x Rosetta's time on loops |
 | **PS5 homebrew** (experimental) | PS5 ELF → [AnyPS5](https://github.com/boykopovar/AnyPS5) relinker → Windows PE → wintomac | test programs run natively; see `docs/ps5.md` |
-| **AirSim Blocks 1.8.1** (Unreal Engine 4, DirectX 11) | recompiled exe + DXMT | early: draws its scene, and a script flew the drone through its control server; flying by keyboard or controller and frame rate not checked |
+| **AirSim Blocks 1.8.1** (Unreal Engine 4, DirectX 11) | recompiled exe + DXMT | early: draws its scene, and a script flew the drone through its control server; flying by keyboard or controller and frame rate not checked. On DirectX 12 (Mullion) it starts and draws its on-screen text, but the 3D scene is black |
 
 **No AAA game has been run yet.** The one Unreal Engine program tried is the demo above.
 
