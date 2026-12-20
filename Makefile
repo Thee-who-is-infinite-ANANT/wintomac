@@ -82,7 +82,7 @@ $(INPUT_TESTS:%=build/%.exe): build/%.exe: tests/src/%.c
 NET_TESTS := $(patsubst tests/src/%.c,%,$(wildcard tests/src/net_*.c))
 $(NET_TESTS:%=build/%.exe): build/%.exe: tests/src/%.c
 	@mkdir -p build
-	$(WINCC) -O2 -o $@ $< -lws2_32
+	$(WINCC) -O2 -o $@ $< -lws2_32 -lmswsock
 
 # The project's own Wine (third_party/wine, docs/wine.md): its DLLs are recompiled for programs that import them.
 WINE := third_party/wine/.version

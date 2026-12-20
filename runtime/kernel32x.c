@@ -1199,26 +1199,29 @@ SHIM(RtlGetLastWin32Error) { RET(call4(c, "GetLastError", 0, 0, 0, 0)); }
 SHIM(RtlSetLastWin32Error) { rt_set_last_error((u32)A1); RET(0); }
 
 // ==== I/O completion ports (as thread-safe packet queues; file I/O completes at once and posts its packet) ======
-typedef struct Pkt { u32 bytes; u64 key, ov; struct Pkt *next; } Pkt;
+typedef struct Pkt { u32 bytes, error; u64 key, ov; struct Pkt *next; } Pkt;
 typedef struct { pthread_mutex_t m; pthread_cond_t cv; Pkt *head, *tail; } Port;
 SHIM(CreateIoCompletionPort) {  // (file, existing, key, threads)
     u64 port = A2;
     intptr_t host;
     if (port && !rt_handle_get(port, H_IOCP, &host)) { rt_set_last_error(ERR_HANDLE); RET(0); }
     int file = A1 && A1 != ~0ull;
-    if (file && !rt_handle_get(A1, H_FILE_, &host)) WX_FAIL(CreateIoCompletionPort(socket), ERR_NOT_SUPPORTED, 0);
+    int sock = file && !rt_handle_get(A1, H_FILE_, &host);
+    if (sock && !rt_socket_associate(A1, 0, 0)) WX_FAIL(CreateIoCompletionPort(handle), ERR_NOT_SUPPORTED, 0);
     if (!port) {
         Port *p = calloc(1, sizeof *p); pthread_mutex_init(&p->m, NULL); pthread_cond_init(&p->cv, NULL);
         port = rt_handle_new(H_IOCP, (intptr_t)p);
     }
-    if (file) rt_handle_set_port(A1, port, A3);
+    if (sock) rt_socket_associate(A1, port, A3);
+    else if (file) rt_handle_set_port(A1, port, A3);
     RET(port);
 }
 void rt_io_callback(u64 port, u64 key, u32 bytes, u64 ov);
-void rt_iocp_post(u64 port, u32 bytes, u64 key, u64 ov) {
+void rt_iocp_post(u64 port, u32 bytes, u64 key, u64 ov) { rt_iocp_post_status(port, bytes, key, ov, 0); }
+void rt_iocp_post_status(u64 port, u32 bytes, u64 key, u64 ov, u32 error) {
     if (port == 1 || port == 2) { rt_io_callback(port, key, bytes, ov); return; }
     intptr_t h; if (!rt_handle_get(port, H_IOCP, &h)) return;
-    Port *p = (Port *)h; Pkt *k = calloc(1, sizeof *k); k->bytes = bytes; k->key = key; k->ov = ov;
+    Port *p = (Port *)h; Pkt *k = calloc(1, sizeof *k); k->bytes = bytes; k->error = error; k->key = key; k->ov = ov;
     pthread_mutex_lock(&p->m); if (p->tail) p->tail->next = k; else p->head = k; p->tail = k; pthread_cond_signal(&p->cv); pthread_mutex_unlock(&p->m);
 }
 SHIM(SetFileCompletionNotificationModes) { RET(1); }   // packets are always posted, which programs must accept
@@ -1244,7 +1247,10 @@ SHIM(GetQueuedCompletionStatus) {  // (port, *bytes, *key, **ov, ms)
     intptr_t h; if (!rt_handle_get(A1, H_IOCP, &h)) { rt_set_last_error(ERR_HANDLE); RET(0); }
     Pkt *k = port_get((Port *)h, (u32)AN(5));
     if (!k) { ST64(A4, 0); rt_set_last_error(258); RET(0); }   // WAIT_TIMEOUT
-    ST32(A2, k->bytes); ST64(A3, k->key); ST64(A4, k->ov); free(k); RET(1);
+    ST32(A2, k->bytes); ST64(A3, k->key); ST64(A4, k->ov);
+    u32 error = k->error; free(k);
+    if (error) { rt_set_last_error(error); RET(0); }
+    RET(1);
 }
 SHIM(GetQueuedCompletionStatusEx) {  // (port, OVERLAPPED_ENTRY*, count, *removed, ms, alertable): entry { key, ov, internal, bytes } 32 bytes
     intptr_t h; if (!rt_handle_get(A1, H_IOCP, &h)) { rt_set_last_error(ERR_HANDLE); RET(0); }

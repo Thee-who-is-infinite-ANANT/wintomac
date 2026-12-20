@@ -77,13 +77,13 @@ No agent? [Open an issue](.github/ISSUE_TEMPLATE/program-report.md) with what yo
 | **Game library** | the `wintomac` command and a SwiftUI app (below) | add, convert, play and remove tested with a test program |
 | **Runtime-generated code** | trace JIT, x86-64 → arm64 in `MAP_JIT` memory | 14–150x faster than its interpreter; 0.7–2.4x Rosetta's time on loops |
 | **PS5 homebrew** (experimental) | PS5 ELF → [AnyPS5](https://github.com/boykopovar/AnyPS5) relinker → Windows PE → wintomac | test programs run natively; see `docs/ps5.md` |
-| **AirSim Blocks 1.8.1** (Unreal Engine 4, DirectX 11) | recompiled exe + DXMT | early: loads its map and draws the drone, blocks, sky and on-screen display; its control server does not start; flying it and frame rate not checked |
+| **AirSim Blocks 1.8.1** (Unreal Engine 4, DirectX 11) | recompiled exe + DXMT | early: draws its scene, and a script flew the drone through its control server; flying by keyboard or controller and frame rate not checked |
 
 **No AAA game has been run yet.** The one Unreal Engine program tried is the demo above.
 
-![The AirSim Blocks demo's front camera: a wall of blocks, a sphere, a cone and the sky](docs/media/airsim_blocks.png)
+![The AirSim Blocks demo: the drone in flight before a wall of blocks, a sphere, a cone and the sky](docs/media/airsim_blocks.png)
 
-The test suite (101 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
+The test suite (102 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
 
 ## The app
 

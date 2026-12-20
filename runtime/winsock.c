@@ -14,6 +14,8 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <pthread.h>
+#include <sys/uio.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -115,7 +117,9 @@ static u64 make_socket(u32 af, u32 type, u32 proto) {
 SHIM(socket) { RET(make_socket((u32)A1, (u32)A2, (u32)A3)); }
 SHIM(WSASocketW) { RET(make_socket((u32)A1, (u32)A2, (u32)A3)); }   // (af, type, proto, info, group, flags): overlapped flag ignored
 SHIM(WSASocketA) { RET(make_socket((u32)A1, (u32)A2, (u32)A3)); }
-SHIM(closesocket) { RET(close(FD(A1)) ? fail() : 0); }
+int rt_socket_cancel(u64 s, u64 ov);
+static void socket_forget(u64 s);
+SHIM(closesocket) { rt_socket_cancel(A1, 0); socket_forget(A1); RET(close(FD(A1)) ? fail() : 0); }
 SHIM(bind) { struct sockaddr_storage h; socklen_t n = to_host(A2, (i32)A3, &h); if (!n) { wsa_err = 10047; RET(SOCKET_ERROR); } RET(bind(FD(A1), (struct sockaddr *)&h, n) ? fail() : 0); }
 SHIM(listen) { RET(listen(FD(A1), (int)(i32)A2 > 0 ? (int)(i32)A2 : 128) ? fail() : 0); }
 SHIM(connect) {
@@ -361,6 +365,180 @@ SHIM(WSAIoctl) {   // (s, code, in, inlen, out, outlen, *bytesReturned, overlapp
     wsa_err = 10045; RET(SOCKET_ERROR);
 }
 
+// ---- overlapped sockets on completion ports ------------------------------------------------------
+// What an asynchronous server (asio and others) uses: AcceptEx, WSARecv and WSASend with an OVERLAPPED, completed
+// through the port the socket was associated with. One host thread waits for readiness with poll() and does the
+// transfer; OVERLAPPED.Internal holds the status (0x103 while pending) and InternalHigh the byte count.
+#define MAXSOCK 16384
+#define MAXVEC 64
+typedef struct Op {
+    int fd, kind, nvec, accept_fd;   // kind: OP_RECV, OP_SEND, OP_ACCEPT
+    struct iovec vec[MAXVEC];
+    u64 ov, port, key, addrs, done;
+    u32 local_len;
+    struct Op *next;
+} Op;
+enum { OP_RECV, OP_SEND, OP_ACCEPT };
+static struct { u64 port, key; } assoc[MAXSOCK];
+static pthread_mutex_t op_lock = PTHREAD_MUTEX_INITIALIZER;
+static Op *ops;
+static int wake_fd[2] = { -1, -1 };
+static void socket_forget(u64 s) {
+    if (s < MAXSOCK) { pthread_mutex_lock(&op_lock); assoc[s].port = assoc[s].key = 0; pthread_mutex_unlock(&op_lock); }
+}
+
+int rt_socket_associate(u64 s, u64 port, u64 key) {   // CreateIoCompletionPort; 0: s is not a socket
+    int type; socklen_t n = sizeof type;
+    if (s >= MAXSOCK || getsockopt((int)s, SOL_SOCKET, SO_TYPE, &type, &n)) return 0;
+    if (port) { pthread_mutex_lock(&op_lock); assoc[s].port = port; assoc[s].key = key; pthread_mutex_unlock(&op_lock); }
+    return 1;
+}
+
+static void op_finish(Op *o, u32 err, u32 ntstatus) {   // called with op_lock held; o is already unlinked
+    ST64(o->ov + 8, o->done);
+    __atomic_store_n((u64 *)o->ov, ntstatus, __ATOMIC_SEQ_CST);
+    rt_iocp_post_status(o->port, (u32)o->done, o->key, o->ov, err);
+    free(o);
+}
+
+static int op_run(Op *o) {   // the descriptor is ready: 1 when the operation has completed
+    if (o->kind == OP_ACCEPT) {
+        struct sockaddr_storage peer, local; socklen_t pn = sizeof peer, ln = sizeof local;
+        int n = accept(o->fd, (struct sockaddr *)&peer, &pn);
+        if (n < 0) { if (errno == EWOULDBLOCK || errno == ECONNABORTED) return 0; op_finish(o, map_errno(errno), 0xC0000001u); return 1; }
+        dup2(n, o->accept_fd); close(n);
+        int one = 1; setsockopt(o->accept_fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+        fcntl(o->accept_fd, F_SETFL, fcntl(o->accept_fd, F_GETFL) & ~O_NONBLOCK);
+        i32 room = 28;
+        if (!getsockname(o->accept_fd, (struct sockaddr *)&local, &ln)) to_win((struct sockaddr *)&local, o->addrs, (u64)&room);
+        room = 28;
+        to_win((struct sockaddr *)&peer, o->addrs + o->local_len, (u64)&room);
+        op_finish(o, 0, 0);
+        return 1;
+    }
+    struct msghdr m = { .msg_iov = o->vec, .msg_iovlen = o->nvec };
+    ssize_t r = o->kind == OP_RECV ? recvmsg(o->fd, &m, MSG_DONTWAIT) : sendmsg(o->fd, &m, MSG_DONTWAIT);
+    if (r < 0) {
+        if (errno == EWOULDBLOCK || errno == EINTR) return 0;
+        op_finish(o, errno == ECONNRESET || errno == EPIPE ? 64 : map_errno(errno), 0xC000020Du); return 1;   // ERROR_NETNAME_DELETED
+    }
+    o->done += (u64)r;
+    if (o->kind == OP_SEND) {   // a send completes once everything has gone
+        size_t left = (size_t)r; int i = 0;
+        while (i < o->nvec && left >= o->vec[i].iov_len) left -= o->vec[i++].iov_len;
+        if (i < o->nvec) {
+            o->vec[i].iov_base = (char *)o->vec[i].iov_base + left; o->vec[i].iov_len -= left;
+            memmove(o->vec, o->vec + i, (size_t)(o->nvec - i) * sizeof *o->vec); o->nvec -= i;
+            return 0;
+        }
+    }
+    op_finish(o, 0, 0);
+    return 1;
+}
+
+static void *io_thread(void *arg) {
+    (void)arg;
+    struct pollfd *p = NULL; int cap = 0;
+    for (;;) {
+        pthread_mutex_lock(&op_lock);
+        int n = 1; for (Op *o = ops; o; o = o->next) n++;
+        if (n > cap) { cap = n * 2; p = realloc(p, (size_t)cap * sizeof *p); }
+        p[0] = (struct pollfd){ wake_fd[0], POLLIN, 0 };
+        int i = 1; for (Op *o = ops; o; o = o->next) p[i++] = (struct pollfd){ o->fd, o->kind == OP_SEND ? POLLOUT : POLLIN, 0 };
+        pthread_mutex_unlock(&op_lock);
+        if (poll(p, (nfds_t)n, -1) <= 0) continue;
+        if (p[0].revents) { char b[64]; if (read(wake_fd[0], b, sizeof b) < 0) continue; }
+        pthread_mutex_lock(&op_lock);
+        for (int k = 1; k < n; k++) {
+            if (!p[k].revents) continue;
+            // the oldest operation on this descriptor in this direction (the list may have changed during poll)
+            for (Op **at = &ops; *at; at = &(*at)->next) {
+                Op *o = *at;
+                if (o->fd != p[k].fd || (o->kind == OP_SEND ? POLLOUT : POLLIN) != p[k].events) continue;
+                Op *next = o->next;
+                if (op_run(o)) *at = next;
+                break;
+            }
+        }
+        pthread_mutex_unlock(&op_lock);
+    }
+}
+
+static void wake_io(void) { if (write(wake_fd[1], "", 1) < 0) {} }
+
+static void op_queue(Op *o) {
+    pthread_mutex_lock(&op_lock);
+    if (wake_fd[0] < 0) {
+        if (pipe(wake_fd)) { rt_log("socket completion thread: no pipe"); abort(); }
+        fcntl(wake_fd[0], F_SETFL, O_NONBLOCK); fcntl(wake_fd[1], F_SETFL, O_NONBLOCK);
+        pthread_t t; pthread_create(&t, NULL, io_thread, NULL); pthread_detach(t);
+    }
+    o->port = assoc[o->fd].port; o->key = assoc[o->fd].key;
+    ST64(o->ov + 8, 0);
+    __atomic_store_n((u64 *)o->ov, 0x103ull, __ATOMIC_SEQ_CST);
+    Op **at = &ops; while (*at) at = &(*at)->next;
+    *at = o;
+    pthread_mutex_unlock(&op_lock);
+    wake_io();
+}
+
+// Cancel the operations on a socket (ov 0: all of them). Each completes with ERROR_OPERATION_ABORTED.
+int rt_socket_cancel(u64 s, u64 ov) {
+    int found = 0;
+    pthread_mutex_lock(&op_lock);
+    for (Op **at = &ops; *at; ) {
+        Op *o = *at;
+        if (o->fd != (int)s || (ov && o->ov != ov)) { at = &o->next; continue; }
+        *at = o->next; found++;
+        op_finish(o, 995, 0xC0000120u);
+    }
+    pthread_mutex_unlock(&op_lock);
+    if (found) wake_io();
+    return found;
+}
+
+static u64 start_transfer(int kind, u64 s, u64 bufs, u32 count, u64 ov) {
+    if (s >= MAXSOCK || !assoc[s].port || count > MAXVEC) { wsa_err = 10045; rt_set_last_error(wsa_err); return SOCKET_ERROR; }
+    Op *o = calloc(1, sizeof *o); o->fd = (int)s; o->kind = kind; o->nvec = (int)count; o->ov = ov;
+    for (u32 i = 0; i < count; i++) o->vec[i] = (struct iovec){ (void *)LD64(bufs + 16ull * i + 8), LD32(bufs + 16ull * i) };
+    op_queue(o);
+    wsa_err = 997; rt_set_last_error(997);   // WSA_IO_PENDING: the result always comes through the port
+    return SOCKET_ERROR;
+}
+SHIM(WSARecv) {   // (s, WSABUF*, count, *received, *flags, overlapped, routine)
+    if (AN(6)) RET(start_transfer(OP_RECV, A1, A2, (u32)A3, AN(6)));
+    struct iovec v[MAXVEC]; u32 n = (u32)A3 < MAXVEC ? (u32)A3 : MAXVEC;
+    for (u32 i = 0; i < n; i++) v[i] = (struct iovec){ (void *)LD64(A2 + 16ull * i + 8), LD32(A2 + 16ull * i) };
+    ssize_t r = readv(FD(A1), v, (int)n);
+    if (r < 0) RET(fail());
+    if (A4) ST32(A4, (u32)r);
+    RET(0);
+}
+SHIM(WSASend) {   // (s, WSABUF*, count, *sent, flags, overlapped, routine)
+    if (AN(6)) RET(start_transfer(OP_SEND, A1, A2, (u32)A3, AN(6)));
+    struct iovec v[MAXVEC]; u32 n = (u32)A3 < MAXVEC ? (u32)A3 : MAXVEC;
+    for (u32 i = 0; i < n; i++) v[i] = (struct iovec){ (void *)LD64(A2 + 16ull * i + 8), LD32(A2 + 16ull * i) };
+    ssize_t r = writev(FD(A1), v, (int)n);
+    if (r < 0) RET(fail());
+    if (A4) ST32(A4, (u32)r);
+    RET(0);
+}
+SHIM(AcceptEx) {   // (listener, accept socket, buffer, data length, local length, remote length, *bytes, overlapped)
+    u64 s = A1, ov = AN(8);
+    if (s >= MAXSOCK || !assoc[s].port || (u32)A4 || !ov) { wsa_err = 10045; rt_set_last_error(wsa_err); RET(0); }
+    Op *o = calloc(1, sizeof *o); o->fd = (int)s; o->kind = OP_ACCEPT; o->accept_fd = (int)A2; o->ov = ov;
+    o->addrs = A3; o->local_len = (u32)AN(5);
+    op_queue(o);
+    wsa_err = 997; rt_set_last_error(997);
+    RET(0);
+}
+SHIM(GetAcceptExSockaddrs) {   // (buffer, data length, local length, remote length, **local, *len, **remote, *len)
+    u64 local = A1 + (u32)A2, remote = local + (u32)A3;
+    ST64(AN(5), local); ST32(AN(6), LD16(local) == W_AF_INET6 ? 28 : 16);
+    ST64(AN(7), remote); ST32(AN(8), LD16(remote) == W_AF_INET6 ? 28 : 16);
+    RET(0);
+}
+
 // Ordinal-only imports (wsock32/ws2_32 export most functions by ordinal too; games often import that way).
 const char *rt_winsock_ordinal(u16 ord) {
     switch (ord) {
@@ -382,6 +560,7 @@ const Shim shims_winsock[] = {
     E(ioctlsocket), E(setsockopt), E(getsockopt), E(select), E(__WSAFDIsSet), E(WSAPoll), E(getaddrinfo), E(GetAddrInfoW),
     E(freeaddrinfo), E(FreeAddrInfoW), E(getnameinfo), E(gethostbyname), E(gethostname), E(inet_addr), E(inet_ntoa), E(inet_pton),
     E(inet_ntop), E(htons), E(ntohs), E(htonl), E(ntohl), E(WSAIoctl),
+    E(WSARecv), E(WSASend), E(AcceptEx), E(GetAcceptExSockaddrs),
 #undef E
     { 0, 0, 0 }
 };

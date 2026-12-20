@@ -66,12 +66,15 @@ SHIM(GetOverlappedResult) {  // (h, ov, *bytes, wait)
     if (st == 0x103) { last_error = 996; RET(0); }   // ERROR_IO_INCOMPLETE
     if (A3) ST32(A3, (u32)LD64(A2 + 8));
     if (st == 0xC0000011ull) { last_error = 38; RET(0); }
+    if (st == 0xC0000120ull) { last_error = 995; RET(0); }   // cancelled
     if (st) { last_error = 30; RET(0); }
     RET(1);
 }
 SHIM(GetOverlappedResultEx) { sh_GetOverlappedResult(c); }
-SHIM(CancelIo) { RET(1); }        // nothing is ever pending
-SHIM(CancelIoEx) { last_error = 1168; RET(0); }   // ERROR_NOT_FOUND: no pending request
+// Only socket operations are ever pending (winsock.c); file I/O completes at once.
+int rt_socket_cancel(u64 s, u64 ov);
+SHIM(CancelIo) { rt_socket_cancel(A1, 0); RET(1); }
+SHIM(CancelIoEx) { if (rt_socket_cancel(A1, A2)) RET(1); last_error = 1168; RET(0); }   // ERROR_NOT_FOUND: nothing pending
 
 SHIM(CloseHandle) { rt_handle_close(A1); RET(1); }
 void rt_jit_dump_stats(void);

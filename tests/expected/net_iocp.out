@@ -1,0 +1,15 @@
+associated: 1
+accept pending: 1
+connected: 1
+accept: ok 1, error 0, bytes 0, key 1, mine 1
+local port matches: 1
+receive pending: 1
+receive: ok 1, error 0, bytes 12, key 2, mine 1
+data: hello server
+send: ok 1, error 0, bytes 12, key 2, mine 1
+client got: hello client
+cancelled: 1
+cancelled receive: ok 0, error 995, bytes 0, key 2, mine 1
+receive at end of stream: ok 1, error 0, bytes 0, key 2, mine 1
+accept on a closed listener: ok 0, error 995, bytes 0, key 1, mine 1
+[exit=0]
