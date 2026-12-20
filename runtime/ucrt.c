@@ -766,10 +766,15 @@ SHIM(_gmtime64) { time_t t = (time_t)(i64)LD64(A1); struct tm r; RET(put_tm(gmti
 SHIM(_localtime64) { time_t t = (time_t)(i64)LD64(A1); struct tm r; RET(put_tm(localtime_r(&t, &r))); }
 SHIM(_time64) { time_t t = time(NULL); if (A1) ST64(A1, (u64)t); RET((u64)t); }
 SHIM(time) { sh__time64(c); }
-SHIM(_mktime64) {
+SHIM(_mktime64) {  // struct tm (nine ints) is normalised in place, like the C library does
     struct tm t = { 0 }; int v[9]; memcpy(v, (void *)A1, sizeof v);
     t.tm_sec = v[0]; t.tm_min = v[1]; t.tm_hour = v[2]; t.tm_mday = v[3]; t.tm_mon = v[4]; t.tm_year = v[5]; t.tm_isdst = v[8];
-    RET((u64)mktime(&t));
+    time_t r = mktime(&t);
+    if (r != (time_t)-1) {
+        int n[9] = { t.tm_sec, t.tm_min, t.tm_hour, t.tm_mday, t.tm_mon, t.tm_year, t.tm_wday, t.tm_yday, t.tm_isdst > 0 };
+        memcpy((void *)A1, n, sizeof n);
+    }
+    RET((u64)r);
 }
 SHIM(_putenv) { char *e = strdup((const char *)A1); char *eq = strchr(e, '='); if (!eq) { free(e); RET((u64)-1); } *eq = 0;
                 if (eq[1]) setenv(e, eq + 1, 1); else unsetenv(e); free(e); RET(0); }

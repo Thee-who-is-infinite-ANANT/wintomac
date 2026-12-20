@@ -39,6 +39,8 @@ Copy protection and anti-cheat are out of scope.
 | Compute, indirect dispatch, deferred contexts, queries, mipmaps | `dx11_engine` |
 | BC1/3/4/5/7 textures, 4x anti-aliasing | `dx11_formats` |
 | Tessellation | `dx11_stages` |
+| Lock primitives under contention (checked for flakiness) | `api_locks` |
+| `LocalFileTimeToFileTime`, `mktime` normalisation | `api_time` |
 
 Known gaps found on the way:
 

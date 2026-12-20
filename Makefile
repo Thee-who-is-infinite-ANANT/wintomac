@@ -124,7 +124,7 @@ build/msvc_%.exe: tests/src/msvc_%.cpp build/libvcruntime140_eh.a
 API_TESTS := $(patsubst tests/src/%.c,%,$(wildcard tests/src/api_*.c))
 $(API_TESTS:%=build/%.exe): build/%.exe: tests/src/%.c
 	@mkdir -p build
-	$(WINCC) -O2 -o $@ $< -ladvapi32 -lshlwapi -lbcrypt -lcrypt32 -lshell32 -lole32 -lsynchronization -lwinhttp -ldwmapi -liphlpapi -lmfplat -lws2_32 -luser32 -ladvapi32
+	$(WINCC) -O2 -o $@ $< -ladvapi32 -lshlwapi -lbcrypt -lcrypt32 -lshell32 -lole32 -lsynchronization -lwinhttp -ldwmapi -liphlpapi -lmfplat -lws2_32 -luser32 -ladvapi32 -lsynchronization
 
 AUDIO_TESTS :=$(patsubst tests/src/%.c,%,$(wildcard tests/src/audio_*.c))
 $(AUDIO_TESTS:%=build/%.exe): build/%.exe: tests/src/%.c

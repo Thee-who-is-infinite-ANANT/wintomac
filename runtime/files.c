@@ -345,6 +345,10 @@ SHIM(FileTimeToLocalFileTime) {
     time_t now = time(NULL); struct tm lt; localtime_r(&now, &lt);
     ST64(A2, LD64(A1) + (u64)((i64)lt.tm_gmtoff * 10000000ll)); RET(1);
 }
+SHIM(LocalFileTimeToFileTime) {
+    time_t now = time(NULL); struct tm lt; localtime_r(&now, &lt);
+    ST64(A2, LD64(A1) - (u64)((i64)lt.tm_gmtoff * 10000000ll)); RET(1);
+}
 SHIM(SystemTimeToTzSpecificLocalTime) {  // (tz, utc SYSTEMTIME*, local SYSTEMTIME*)
     u16 v[8]; memcpy(v, (void *)A2, 16);
     struct tm g = { 0 }; g.tm_year = v[0] - 1900; g.tm_mon = v[1] - 1; g.tm_mday = v[3]; g.tm_hour = v[4]; g.tm_min = v[5]; g.tm_sec = v[6];
@@ -399,7 +403,7 @@ const Shim shims_files[] = {
     { NULL, "CopyFileW", sh_CopyFileW }, { NULL, "CopyFileA", sh_CopyFileA }, { NULL, "CopyFileExW", sh_CopyFileExW },
     { NULL, "GetLogicalDrives", sh_GetLogicalDrives }, { NULL, "GetCurrentDirectoryA", sh_GetCurrentDirectoryA },
 #define E(n) { NULL, #n, sh_##n }
-    E(CreateFileA), E(CreateFileW), E(CreateFile2), E(CopyFile2), E(SetFilePointerEx), E(SetFilePointer), E(GetFileSizeEx), E(GetFileSize),
+    E(CreateFileA), E(LocalFileTimeToFileTime), E(CreateFileW), E(CreateFile2), E(CopyFile2), E(SetFilePointerEx), E(SetFilePointer), E(GetFileSizeEx), E(GetFileSize),
     E(FlushFileBuffers), E(SetEndOfFile), E(GetFileAttributesA), E(GetFileAttributesW), E(GetFileAttributesExW),
     E(CreateDirectoryA), E(CreateDirectoryW), E(DeleteFileW), E(DeleteFileA), E(GetCurrentDirectoryW),
     E(GetTempPathW), { NULL, "fopen", sh_fopen_win }, E(_wfopen), E(_fdopen), E(_filelength), E(_filelengthi64), E(_fstat64), E(_lseeki64),
