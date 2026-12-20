@@ -1138,18 +1138,31 @@ SHIM(RtlNtStatusToDosError) {
 SHIM(RtlGetLastWin32Error) { RET(call4(c, "GetLastError", 0, 0, 0, 0)); }
 SHIM(RtlSetLastWin32Error) { rt_set_last_error((u32)A1); RET(0); }
 
-// ==== I/O completion ports (as thread-safe packet queues; file I/O completes synchronously and posts no packets) ======
+// ==== I/O completion ports (as thread-safe packet queues; file I/O completes at once and posts its packet) ======
 typedef struct Pkt { u32 bytes; u64 key, ov; struct Pkt *next; } Pkt;
 typedef struct { pthread_mutex_t m; pthread_cond_t cv; Pkt *head, *tail; } Port;
 SHIM(CreateIoCompletionPort) {  // (file, existing, key, threads)
-    if (A1 != ~0ull && A1) WX_FAIL(CreateIoCompletionPort(associate file), ERR_NOT_SUPPORTED, 0);
-    Port *p = calloc(1, sizeof *p); pthread_mutex_init(&p->m, NULL); pthread_cond_init(&p->cv, NULL);
-    RET(rt_handle_new(H_IOCP, (intptr_t)p));
+    u64 port = A2;
+    intptr_t host;
+    if (port && !rt_handle_get(port, H_IOCP, &host)) { rt_set_last_error(ERR_HANDLE); RET(0); }
+    int file = A1 && A1 != ~0ull;
+    if (file && !rt_handle_get(A1, H_FILE_, &host)) WX_FAIL(CreateIoCompletionPort(socket), ERR_NOT_SUPPORTED, 0);
+    if (!port) {
+        Port *p = calloc(1, sizeof *p); pthread_mutex_init(&p->m, NULL); pthread_cond_init(&p->cv, NULL);
+        port = rt_handle_new(H_IOCP, (intptr_t)p);
+    }
+    if (file) rt_handle_set_port(A1, port, A3);
+    RET(port);
 }
+void rt_iocp_post(u64 port, u32 bytes, u64 key, u64 ov) {
+    intptr_t h; if (!rt_handle_get(port, H_IOCP, &h)) return;
+    Port *p = (Port *)h; Pkt *k = calloc(1, sizeof *k); k->bytes = bytes; k->key = key; k->ov = ov;
+    pthread_mutex_lock(&p->m); if (p->tail) p->tail->next = k; else p->head = k; p->tail = k; pthread_cond_signal(&p->cv); pthread_mutex_unlock(&p->m);
+}
+SHIM(SetFileCompletionNotificationModes) { RET(1); }   // packets are always posted, which programs must accept
 SHIM(PostQueuedCompletionStatus) {  // (port, bytes, key, ov)
     intptr_t h; if (!rt_handle_get(A1, H_IOCP, &h)) { rt_set_last_error(ERR_HANDLE); RET(0); }
-    Port *p = (Port *)h; Pkt *k = calloc(1, sizeof *k); k->bytes = (u32)A2; k->key = A3; k->ov = A4;
-    pthread_mutex_lock(&p->m); if (p->tail) p->tail->next = k; else p->head = k; p->tail = k; pthread_cond_signal(&p->cv); pthread_mutex_unlock(&p->m);
+    rt_iocp_post(A1, (u32)A2, A3, A4);
     RET(1);
 }
 static Pkt *port_get(Port *p, u32 ms) {
@@ -1344,7 +1357,7 @@ const Shim shims_kernel32x[] = {
     E(SetConsoleTextAttribute) E(SetConsoleMode) E(SetConsoleCP) E(GetConsoleWindow) E(GetConsoleProcessList) E(FlushConsoleInputBuffer)
     E(SetConsoleCursorPosition) E(GetConsoleCursorInfo) E(SetConsoleCursorInfo) E(FillConsoleOutputCharacterW) E(FillConsoleOutputAttribute)
     E(RtlNtStatusToDosError) E(RtlGetLastWin32Error) E(RtlSetLastWin32Error)
-    E(CreateIoCompletionPort) E(PostQueuedCompletionStatus) E(GetQueuedCompletionStatus) E(GetQueuedCompletionStatusEx)
+    E(CreateIoCompletionPort) E(SetFileCompletionNotificationModes) E(PostQueuedCompletionStatus) E(GetQueuedCompletionStatus) E(GetQueuedCompletionStatusEx)
     E(CreateThreadpoolTimer) E(SetThreadpoolTimer) E(SetThreadpoolTimerEx) E(IsThreadpoolTimerSet) E(WaitForThreadpoolTimerCallbacks)
     E(CloseThreadpoolTimer) E(CreateThreadpoolWait) E(SetThreadpoolWait) E(WaitForThreadpoolWaitCallbacks) E(CloseThreadpoolWait)
     E(FreeLibraryWhenCallbackReturns) E(CreateThreadpoolWork) E(SubmitThreadpoolWork) E(WaitForThreadpoolWorkCallbacks) E(CloseThreadpoolWork)

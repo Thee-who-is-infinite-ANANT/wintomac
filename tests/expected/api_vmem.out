@@ -1,0 +1,14 @@
+granularity 65536
+reserved 1 aligned 1
+commit 1
+committed: state 1000 protect 4 base-off 0 alloc-off 0
+decommit 1
+recommit zeroed 1
+bad release 0
+release 1
+cpus 1 mask 1 arch 9
+memory 1 avail 1 load 1
+sse2 1 cmpxchg 1
+cores 1
+current cpu 1
+[exit=0]

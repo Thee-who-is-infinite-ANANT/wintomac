@@ -46,6 +46,8 @@ static int file_io(u64 h, u64 buf, u32 n, u64 done, u64 ov, int writing) {
         ST64(ov, r < 0 ? 0xC0000185ull /* STATUS_IO_DEVICE_ERROR */ : 0); ST64(ov + 8, r < 0 ? 0 : (u64)r);
         if (LD64(ov + 24)) rt_signal_event(LD64(ov + 24) & ~1ull);
         if (!writing && r == 0 && n) { ST64(ov, 0xC0000011ull); last_error = 38; if (done) ST32(done, 0); return 0; }  // ERROR_HANDLE_EOF
+        u64 key, port = r >= 0 && !(LD64(ov + 24) & 1) ? rt_handle_port(h, &key) : 0;    // hEvent bit 0: no packet
+        if (port) rt_iocp_post(port, (u32)r, key, ov);
     } else {
         r = writing ? write((int)fd, (void *)buf, n) : read((int)fd, (void *)buf, n);
     }
@@ -108,8 +110,21 @@ SHIM(GetModuleHandleExA) {
     u64 h = (A1 & 4) ? rt_module_base_for(A2, NULL) : A2 ? mod_handle((const char *)A2) : rt_image_base;
     if (A3) ST64(A3, h); RET(h != 0);
 }
+// Libraries that only exist with a particular graphics card. Programs probe for them and take another path when
+// they are absent, so they must be absent: a pretend module would send an engine down its NVIDIA or AMD route.
+static int vendor_library(const char *name) {
+    static const char *const list[] = { "nvapi64", "nvapi", "amd_ags_x64", "atiadlxx", "atiadlxy", "nvcuda", "nvml", "amdxc64",
+                                        "amfrt64", "nvencodeapi64", "igdext64", "libxess", "nvngx_dlss", "sl.interposer", "gfsdk_aftermath_lib.x64" };
+    const char *base = name;
+    for (const char *p = name; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
+    size_t n = strlen(base);
+    if (n > 4 && !strcasecmp(base + n - 4, ".dll")) n -= 4;
+    for (size_t i = 0; i < sizeof list / sizeof *list; i++) if (strlen(list[i]) == n && !strncasecmp(base, list[i], n)) return 1;
+    return 0;
+}
 static u64 load_library(const char *name) {
     u64 h = rt_module_load(name);
+    if (!h && vendor_library(name)) { last_error = 126; return 0; }   // ERROR_MOD_NOT_FOUND
     if (rt_trace_enabled()) rt_log("LoadLibrary(%s) -> %s", name, h ? "recompiled module" : "shim pseudo-module");
     // A PS5 system library (AnyPS5 libs/*.prx, docs/ps5.md) that was not recompiled with the program: fail like a
     // missing DLL. Answering with the shim pseudo-module would bind PS5 imports to our Win64 CRT shims.
@@ -230,7 +245,7 @@ SHIM(HeapReAlloc) {
 
 SHIM(IsDebuggerPresent) { RET(0); }
 SHIM(IsProcessorFeaturePresent) {
-    switch ((u32)A1) { case 6: case 10: case 13: case 17: RET(1); default: RET(0); }  // SSE, SSE2, SSE3, NX
+    switch ((u32)A1) { case 2: case 6: case 10: case 13: case 14: case 17: RET(1); default: RET(0); }  // SSE, SSE2, SSE3, NX
 }
 
 // CRITICAL_SECTION (40 bytes): we keep a host recursive mutex pointer in DebugInfo (offset 0).

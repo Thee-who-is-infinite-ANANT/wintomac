@@ -226,18 +226,24 @@ u64 rt_guest_call(Ctx *c, u64 fn, int nargs, const u64 *args) {
 
 // ---- handles ----------------------------------------------------------------
 #define MAX_HANDLES 4096
-static struct { int kind, owns_fd; intptr_t host; } handles[MAX_HANDLES];
+static struct { int kind, owns_fd; intptr_t host; u64 port, key; } handles[MAX_HANDLES];   // port: its I/O completion port
 
 static pthread_mutex_t handle_lock = PTHREAD_MUTEX_INITIALIZER;
 u64 rt_handle_new(int kind, intptr_t host) {
     pthread_mutex_lock(&handle_lock);
     for (int i = 1; i < MAX_HANDLES; i++)
-        if (!handles[i].kind) { handles[i].kind = kind; handles[i].host = host; handles[i].owns_fd = 0; pthread_mutex_unlock(&handle_lock); return (u64)i * 4 + 0x1000; }
+        if (!handles[i].kind) { handles[i].kind = kind; handles[i].host = host; handles[i].owns_fd = 0; handles[i].port = 0; pthread_mutex_unlock(&handle_lock); return (u64)i * 4 + 0x1000; }
     pthread_mutex_unlock(&handle_lock);
     return 0;
 }
 void rt_handle_own_fd(u64 h) { u64 i = (h - 0x1000) / 4; if (h >= 0x1000 && i < MAX_HANDLES) handles[i].owns_fd = 1; }
 void rt_handle_disown_fd(u64 h) { u64 i = (h - 0x1000) / 4; if (h >= 0x1000 && i < MAX_HANDLES) handles[i].owns_fd = 0; }
+void rt_handle_set_port(u64 h, u64 port, u64 key) { u64 i = (h - 0x1000) / 4; if (h >= 0x1000 && i < MAX_HANDLES) { handles[i].port = port; handles[i].key = key; } }
+u64 rt_handle_port(u64 h, u64 *key) {
+    u64 i = (h - 0x1000) / 4;
+    if (h < 0x1000 || i >= MAX_HANDLES || !handles[i].port) return 0;
+    *key = handles[i].key; return handles[i].port;
+}
 int rt_handle_get(u64 h, int kind, intptr_t *host) {
     u64 i = (h - 0x1000) / 4;
     if (h < 0x1000 || i >= MAX_HANDLES || handles[i].kind != kind) return 0;
