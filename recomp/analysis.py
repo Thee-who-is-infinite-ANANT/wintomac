@@ -11,6 +11,7 @@ import iced_x86 as X
 from .pe import PE
 
 FC = X.FlowControl
+SETJMP_IMPORTS = {"setjmp", "_setjmp", "__intrinsic_setjmp", "__intrinsic_setjmpex", "_setjmpex"}
 NORETURN_IMPORTS = {
     "ExitProcess", "ExitThread", "TerminateProcess", "FatalExit",   # RaiseException can return (continuable exceptions, SetThreadName)
     "exit", "_exit", "abort", "_cexit", "_amsg_exit", "__fastfail", "longjmp",
@@ -581,6 +582,23 @@ class Program:
             return bool(imp and imp[1] in NORETURN_IMPORTS)
         return False
 
+    def _calls_setjmp(self, ins: X.Instruction, target: int | None) -> bool:
+        """A call of an imported setjmp, directly through the IAT or through a `jmp [iat]` thunk."""
+        if target is not None:
+            ins = self._decode_at(target) if self._is_code(target) else None
+            if ins is None or ins.flow_control != FC.INDIRECT_BRANCH:
+                return False
+        if not ins.is_ip_rel_memory_operand:
+            return False
+        imp = self.iat.get(ins.ip_rel_memory_address)
+        return bool(imp and imp[1] in SETJMP_IMPORTS)
+
+    def _mark_setjmp(self, fn, resume: int):
+        """longjmp comes back to the instruction after the call: the function gets a frame record (like __try)
+        and that address becomes a label it can be resumed at (runtime/seh.c rt_longjmp)."""
+        fn.eh = fn.setjmp = True
+        fn.leaders.add(resume)
+
     # ------------------------------------------------------------------
     def _drain(self, work):
         while work:
@@ -693,6 +711,7 @@ class Program:
         work = [entry]
         fn.leaders.add(entry)
         fn.eh = entry in self.eh_funcs
+        fn.setjmp = False
         for l in sorted(self.labels.get(entry, ())):
             fn.leaders.add(l); fn.entries.add(l); work.append(l)
 
@@ -747,11 +766,15 @@ class Program:
                     continue
                 if fc == FC.CALL:
                     fn.calls.add(ins.near_branch_target)
+                    if self._calls_setjmp(ins, ins.near_branch_target):
+                        self._mark_setjmp(fn, ins.next_ip)
                     va = ins.next_ip
                     continue
                 if fc == FC.INDIRECT_CALL:
                     if self._is_noreturn_call(ins):
                         break
+                    if self._calls_setjmp(ins, None):
+                        self._mark_setjmp(fn, ins.next_ip)
                     va = ins.next_ip
                     continue
                 if fc in (FC.UNCONDITIONAL_BRANCH, FC.CONDITIONAL_BRANCH):

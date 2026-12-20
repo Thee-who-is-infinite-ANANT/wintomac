@@ -312,7 +312,7 @@ class FuncLifter(VectorMixin):
 
     def conservative(self) -> bool:
         """Full sync everywhere: undecodable entry, --no-callopt, or (EH_CONSERVATIVE) an EH frame record."""
-        return self.stub is not None or not CALLOPT or (EH_CONSERVATIVE and self.fn.eh)
+        return self.stub is not None or not CALLOPT or self.fn.setjmp or (EH_CONSERVATIVE and self.fn.eh)
 
     # sync text for a register-slot mask, restricted to the locals this function has
     def _slots(self, mask: int):

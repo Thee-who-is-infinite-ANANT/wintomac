@@ -288,6 +288,37 @@ void rt_landing_pad(Ctx *c, u64 target) {
     _longjmp(f->jb, 1);
 }
 
+// ---- setjmp / longjmp ------------------------------------------------------------------------
+// The program's jmp_buf has Windows' x64 layout (_JUMP_BUFFER): frame, rbx, rsp, rbp, rsi, rdi, r12-r15, rip,
+// mxcsr, fpcsr, xmm6-15. The recompiler gives a function that calls setjmp a frame record and a label after the
+// call (recomp/analysis.py _mark_setjmp), so longjmp resumes it like an exception handler does. Destructors and
+// __finally blocks of the frames jumped over do not run.
+static const int jmp_regs[] = { RBX, RSP, RBP, RSI, RDI, R12, R13, R14, R15 };
+void rt_setjmp(Ctx *c, u64 buf) {
+    u64 sp = c->r[RSP];                  // the return address: the shim has not "returned" yet
+    memset((void *)buf, 0, 256);
+    for (int i = 0; i < 9; i++) ST64(buf + 8 + 8 * i, jmp_regs[i] == RSP ? sp + 8 : c->r[jmp_regs[i]]);
+    ST64(buf + 0x50, LD64(sp));
+    memcpy((void *)(buf + 0x58), &c->mxcsr, 4);
+    memcpy((void *)(buf + 0x5c), &c->fcw, 2);
+    memcpy((void *)(buf + 0x60), &c->x[6], 160);
+}
+void rt_longjmp(Ctx *c, u64 buf, u32 value) {
+    u64 sp = LD64(buf + 0x10);
+    RtEhFrame *f = c->eh_top;
+    while (f && f->entry_rsp < sp) f = f->prev;          // innermost frame that encloses the saved stack pointer
+    if (!f) { rt_log("longjmp: no frame for rsp=%llx (setjmp not called through an import?)", (unsigned long long)sp); _exit(76); }
+    for (int i = 0; i < 9; i++) c->r[jmp_regs[i]] = LD64(buf + 8 + 8 * i);
+    memcpy(&c->mxcsr, (void *)(buf + 0x58), 4);
+    memcpy(&c->fcw, (void *)(buf + 0x5c), 2);
+    memcpy(&c->x[6], (void *)(buf + 0x60), 160);
+    c->r[RAX] = value ? value : 1;
+    c->eh_top = f;
+    c->seh_level = f->seh_level;
+    f->target = LD64(buf + 0x50);
+    _longjmp(f->jb, 1);
+}
+
 // ---- dispatch ---------------------------------------------------------------------------
 // On Windows, handlers run inside ntdll executor frames (RtlpExecuteHandlerForException/ForUnwind) that sit
 // between the handler and the frames being dispatched. A walk started *inside* a handler (a nested raise, or a

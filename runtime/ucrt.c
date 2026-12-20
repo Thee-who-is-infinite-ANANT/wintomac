@@ -494,10 +494,12 @@ SHIM(_read) { RET((u32)read((int)A1, (void *)A2, (u32)A3)); }
 SHIM(_write) { RET((u32)write((int)A1, (void *)A2, (u32)A3)); }
 SHIM(_setmode) { RET(0x4000); }
 SHIM(rand_s) { ST32(A1, arc4random()); RET(0); }
-SHIM(__intrinsic_setjmp) { RET(0); }   // first return; longjmp support needs lifter cooperation (see DESIGN.md)
-SHIM(_setjmp) { RET(0); }
-SHIM(__intrinsic_setjmpex) { RET(0); }
-SHIM(longjmp) { rt_log("longjmp: not supported yet"); _exit(76); }
+void rt_setjmp(Ctx *c, u64 buf);
+void rt_longjmp(Ctx *c, u64 buf, u32 value);
+SHIM(__intrinsic_setjmp) { rt_setjmp(c, A1); RET(0); }
+SHIM(_setjmp) { rt_setjmp(c, A1); RET(0); }
+SHIM(__intrinsic_setjmpex) { rt_setjmp(c, A1); RET(0); }
+SHIM(longjmp) { rt_longjmp(c, A1, (u32)A2); }
 SHIM(_isatty) { RET(isatty((int)A1)); }
 // _get_osfhandle: a file HANDLE for an open CRT descriptor (one per descriptor, cached); -1 for a closed one.
 SHIM(_get_osfhandle) {
