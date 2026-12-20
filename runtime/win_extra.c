@@ -120,6 +120,7 @@ SHIM(HeapSize) { RET(A3 ? malloc_size((void *)A3) : (u64)-1); }   // (heap, flag
 SHIM(GlobalLock) { RET(A1); }      // our GlobalAlloc returns plain pointers
 SHIM(GlobalUnlock) { RET(1); }
 SHIM(GlobalSize) { RET(A1 ? malloc_size((void *)A1) : 0); }
+SHIM(LocalSize) { RET(A1 ? malloc_size((void *)A1) : 0); }
 SHIM(MulDiv) {
     i64 a = (i32)(u32)A1, b = (i32)(u32)A2, d = (i32)(u32)A3;
     if (!d) RET((u32)-1);
@@ -497,7 +498,7 @@ const Shim shims_extra[] = {
     E(GetCurrentProcessorNumber) E(OpenThread) E(CreateProcessW) E(CreateProcessA) E(GetExitCodeProcess) E(TerminateProcess)
     E(CreateToolhelp32Snapshot) E(Process32FirstW) E(Process32NextW) E(EnumResourceNamesW) E(SetThreadExecutionState) E(SetHandleInformation)
     E(SetNamedPipeHandleState) E(FreeLibraryAndExitThread) E(GetStartupInfoW) E(GetStartupInfoA) E(GetProcessTimes) E(GetSystemPowerStatus)
-    E(GlobalMemoryStatusEx) E(HeapSize) E(GlobalLock) E(GlobalUnlock) E(GlobalSize) E(MulDiv) E(VerSetConditionMask) E(VerifyVersionInfoW)
+    E(GlobalMemoryStatusEx) E(HeapSize) E(GlobalLock) E(GlobalUnlock) E(GlobalSize) E(LocalSize) E(MulDiv) E(VerSetConditionMask) E(VerifyVersionInfoW)
     E(VerifyVersionInfoA) E(GetEnvironmentStringsW) E(FreeEnvironmentStringsW) E(InterlockedPushEntrySList) E(InterlockedPopEntrySList)
     E(InterlockedFlushSList) E(QueryDepthSList) E(GetLocaleInfoW) E(GetLocaleInfoA) E(GetLocaleInfoEx) E(GetUserDefaultLCID)
     E(GetSystemDefaultLCID) E(GetUserDefaultLangID) E(GetUserDefaultUILanguage) E(GetSystemDefaultLangID) E(GetThreadLocale)

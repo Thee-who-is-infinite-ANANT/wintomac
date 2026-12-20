@@ -41,6 +41,7 @@ Copy protection and anti-cheat are out of scope.
 | Tessellation | `dx11_stages` |
 | Lock primitives under contention (checked for flakiness) | `api_locks` |
 | `LocalFileTimeToFileTime`, `mktime` normalisation | `api_time` |
+| Start-up machine queries, `LocalSize` | `api_sysinfo` |
 
 Known gaps found on the way:
 

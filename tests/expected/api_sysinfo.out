@@ -1,0 +1,13 @@
+memory 1 total>=4G 1 avail ok 1 load ok 1 virtual ok 1
+arch 9 page 4096 gran 65536 cpus ok 1
+installed 1 1
+large page 1
+global 1 size ok 1
+local 1 size ok 1
+working set 1 1
+power 1
+debugger 0
+wow64 1 1
+sse2 1
+affinity 1 1
+[exit=0]
