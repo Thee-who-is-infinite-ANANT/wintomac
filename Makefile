@@ -227,9 +227,10 @@ build/shaders/tri11_ps.h: tests/shaders/tri11.hlsl $(VKD3D)/lib/libvkd3d-shader.
 DX11_TESTS := $(patsubst tests/src/%.c,%,$(wildcard tests/src/dx11_*.c))
 $(DX11_TESTS:%=build/%.exe): build/%.exe: tests/src/%.c build/shaders/tri11_vs.h build/shaders/tri11_ps.h
 	@mkdir -p build
-	$(WINCC) -O2 -Ibuild/shaders -o $@ $< -ld3d11 -ld3dcompiler_47 -ldxgi
+	$(WINCC) -O2 -Ibuild/shaders -o $@ $< -ld3d11 -ld3dcompiler_47 -ldxgi -lgdi32
 DLLS_dx11_triangle = $(DXVK)/d3d11.dll $(DXVK)/dxgi.dll
 DLLS_dx11_instanced = $(DXVK)/d3d11.dll $(DXVK)/dxgi.dll
+DLLS_dx11_readback = $(DXVK)/d3d11.dll $(DXVK)/dxgi.dll
 
 # Direct3D 12: d3d12.dll is runtime/d3d12.c over Wine's libvkd3d (native); COM thunks generated from vkd3d's
 # headers. Tests are also built natively against libvkd3d (same API, no thunks) as the pixel reference.
