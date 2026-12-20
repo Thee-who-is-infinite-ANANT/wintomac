@@ -18,10 +18,15 @@ Windows game.exe + DLLs ─► recomp (analysis + lifter) ─► C ─► clang 
 | **SuperTux 0.7.0** (OpenGL, MSVC build) | recompiled exe + DLLs, C++ exceptions handled by the runtime | playable: a level finished and saved; one crash seen on closing the window, not reproduced |
 | **SuperTuxKart 1.5** (OpenGL 4.1, MinGW build) | recompiled exe + 25 DLLs, 94,000 functions | runs: races render with sound opened; about 110 fps uncapped in a hidden-window benchmark on an Apple M5 |
 | **Warzone 2100 4.7.0** (DirectX 11 via ANGLE; OpenGL, Vulkan) | recompiled exe + DLLs + DXVK, 135,000 functions | verified playable on DirectX 11, including the 3D game itself in a window; the in-game screenshot comes out as noise; its crash-report helper must be set aside |
+| **Wicked Engine 0.72.156** editor (Direct3D 12) | recompiled exe + Mullion → Metal | starts; its interface, grid and a lit 3D model draw correctly; a particle scene showed no particles; an engine editor, not a game |
 | **D3D9/D3D11** | DXVK's own DLLs recompiled → Vulkan bridge → MoltenVK | test programs pixel-exact |
-| **D3D12** | libvkd3d on MoltenVK (default), or our own **D3D12 → Metal** backend (`WINTOMAC_D3D12_BACKEND=metal`) | Microsoft's HelloTriangle renders on both, pixel-identical; Metal path ~2x less CPU per draw |
+| **D3D12** | libvkd3d on MoltenVK (default), Mullion (below), or our own **D3D12 → Metal** backend (`WINTOMAC_D3D12_BACKEND=metal`) | Microsoft's HelloTriangle renders on both, pixel-identical; Metal path ~2x less CPU per draw |
+| **Direct3D straight to Metal** (optional) | DXMT for D3D11, Mullion (a DXMT fork) for D3D12 | test programs only, plus the Warzone 2100 main menu (DXMT) and Wicked Engine (Mullion) |
+| **Game library** | the `wintomac` command and a SwiftUI app (below) | add, convert, play and remove tested with a test program |
 | **Runtime-generated code** | trace JIT, x86-64 → arm64 in `MAP_JIT` memory | 14–150x faster than its interpreter; 0.7–2.4x Rosetta's time on loops |
 | **PS5 homebrew** (experimental) | PS5 ELF → [AnyPS5](https://github.com/boykopovar/AnyPS5) relinker → Windows PE → wintomac | test programs run natively; see `docs/ps5.md` |
+
+**No AAA game and no Unreal Engine program has been run yet.**
 
 The test suite (93 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
 
@@ -70,10 +75,10 @@ changes this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` tu
 * **The first build of a large game is slow.** Every function is converted to C and optimised by clang:
   SuperTuxKart (94,000 functions, 1.7 GB of C) converts in about 2 minutes and then takes about 20 minutes to
   compile with 6 jobs on a 16 GB Apple M5 (about 12 with `WINTOMAC_CGFLAGS=-O1`). Rebuilds only recompile what changed.
-* **No geometry shaders or stream output, and no video playback.** See [docs/aaa_roadmap.md](docs/aaa_roadmap.md).
+* **No video playback.** See [docs/aaa_roadmap.md](docs/aaa_roadmap.md).
 * **Programs cannot start other programs.** Named pipes work, `CreateProcess` does not.
-* **Geometry shaders draw nothing on the default Direct3D 11 path** (DXVK). Build with DXMT instead (below) for
-  them; Direct3D 12 and OpenGL still lack them.
+* **Geometry shaders draw nothing on the default paths** (DXVK, vkd3d, our Metal backend) or in OpenGL. Use DXMT
+  for Direct3D 11 or Mullion for Direct3D 12 (below).
 * **Memory protection is not enforced**, and a program cannot catch its own access violations.
 * **No HTTPS through the Windows security API (SSPI)**, and no reading of resources embedded in an `.exe`
   (`FindResource`/`LoadResource`).
