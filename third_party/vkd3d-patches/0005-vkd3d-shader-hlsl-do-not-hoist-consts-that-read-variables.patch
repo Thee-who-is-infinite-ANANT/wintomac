@@ -1,0 +1,48 @@
+Subject: [PATCH] vkd3d-shader/hlsl: only hoist a local const if it reads nothing but static consts
+
+--- a/libs/vkd3d-shader/hlsl.y
++++ b/libs/vkd3d-shader/hlsl.y
+@@ -542,6 +542,21 @@
+ 
+     if (has_unroll && has_fastopt)
+         hlsl_error(ctx, loc, VKD3D_SHADER_ERROR_HLSL_INVALID_SYNTAX, "Unroll attribute can't be used with 'fastopt' attribute.");
++}
++
++/* A local const may only be computed ahead of the shader if everything it reads was too: a parameter or a local
++ * variable has no value yet at that point. */
++static bool reads_only_static_consts(const struct hlsl_block *block)
++{
++    struct hlsl_ir_node *node;
++
++    LIST_FOR_EACH_ENTRY(node, &block->instrs, struct hlsl_ir_node, entry)
++    {
++        if (node->type == HLSL_IR_LOAD && !hlsl_ir_load(node)->src.var->is_static_const
++                && !hlsl_ir_load(node)->src.var->is_synthetic)
++            return false;
++    }
++    return true;
+ }
+ 
+ static bool is_static_expression(const struct hlsl_block *block)
+@@ -2862,7 +2877,10 @@
+ 
+             static_initialization = var->storage_modifiers & HLSL_STORAGE_STATIC
+                     || (var->data_type->modifiers & HLSL_MODIFIER_CONST
+-                    && is_static_expression(v->initializer.instrs));
++                    && is_static_expression(v->initializer.instrs)
++                    && reads_only_static_consts(v->initializer.instrs));
++            if (static_initialization && (var->data_type->modifiers & HLSL_MODIFIER_CONST))
++                var->is_static_const = 1;
+ 
+             if (is_default_values_initializer)
+             {
+--- a/libs/vkd3d-shader/hlsl.h
++++ b/libs/vkd3d-shader/hlsl.h
+@@ -560,6 +560,7 @@
+     uint32_t is_param : 1;
+     uint32_t is_separated_resource : 1;
+     uint32_t is_synthetic : 1;
++    uint32_t is_static_const : 1; /* a const whose value is fixed before the shader starts */
+     uint32_t is_tgsm : 1;
+     uint32_t has_explicit_bind_point : 1;
+ };

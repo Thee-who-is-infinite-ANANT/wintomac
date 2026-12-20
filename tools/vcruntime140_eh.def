@@ -1,0 +1,6 @@
+; mingw import library for tests/src/msvc_*.cpp
+LIBRARY vcruntime140.dll
+EXPORTS
+__CxxFrameHandler3
+_CxxThrowException
+__std_terminate

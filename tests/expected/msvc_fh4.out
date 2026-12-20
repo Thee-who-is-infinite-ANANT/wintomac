@@ -1,0 +1,31 @@
+mode 0
+  destroy 2
+inner catch 10
+between 10
+  destroy 1
+returned 10
+mode 1
+  destroy 2
+inner catch 10
+outer catch 10
+  destroy 1
+returned 20
+mode 2
+  destroy 2
+between 0
+  destroy 1
+returned 0
+mode 3
+  destroy 2
+  destroy 1
+caller caught it
+  destroy 2
+between 0
+  destroy 1
+  destroy 2
+between 0
+  destroy 1
+  destroy 2
+between 0
+  destroy 1
+[exit=0]

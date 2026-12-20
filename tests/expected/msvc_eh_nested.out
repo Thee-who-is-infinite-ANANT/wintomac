@@ -1,0 +1,67 @@
+  +Obj 1
+got 1, raising 2
+  +Obj 2
+  -Obj 1
+got 2, live=1
+  -Obj 2
+replaced: live=0
+  +Obj 3
+again 3 same=1
+after inner, 3 still alive live=1
+  -Obj 3
+rethrow_nested: live=0
+  +Obj 4
+  +Obj 40
+  -Obj 40
+middle 4
+  +Obj 41
+  -Obj 41
+outer 4 live=1
+  -Obj 4
+rethrow_twice: live=0
+  +Obj 100
+  +Obj 101
+  +Obj 102
+  +Obj 103
+leaving catch of depth 3 v=3
+  -Obj 103
+depth 2 caught 52 (own 2)
+leaving catch of depth 2 v=2
+  -Obj 102
+depth 1 caught 51 (own 1)
+leaving catch of depth 1 v=1
+  -Obj 101
+depth 0 caught 50 (own 0)
+leaving catch of depth 0 v=0
+  -Obj 100
+many 1999007
+  +Obj 5
+outer still 5 live=1
+  -Obj 5
+objects_in_one_catch: live=0
+  +Obj 200
+  +Obj 210
+  -Obj 210
+first try 0
+  +Obj 220
+  -Obj 220
+second try 0
+  -Obj 200
+  +Obj 201
+  +Obj 211
+  -Obj 211
+first try 1
+  +Obj 221
+no throw 1
+  -Obj 221
+  -Obj 201
+  +Obj 202
+  +Obj 212
+  -Obj 212
+first try 2
+  +Obj 222
+  -Obj 222
+second try 2
+  -Obj 202
+live 0
+[exit=0]

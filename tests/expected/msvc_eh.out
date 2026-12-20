@@ -1,0 +1,34 @@
+  ~Guard 1
+caught int 1
+  ~Guard 100
+  ~Guard 101
+  ~Guard 102
+  ~Guard 103
+caught base code=7 kind=2
+after through_frames live=1
+  ~Guard 50
+  ~Guard 100
+by value code=7 kind=1
+  ~Guard 2
+int 2
+other 3 4
+something else
+string text
+  ~Guard 100
+  ~Guard 101
+inner saw 7, rethrowing
+outer got derived 7 9
+  ~Guard 3
+first 3
+  ~Guard 61
+  ~Guard 60
+second 3 4
+  ~Guard 4
+  ~Guard 5
+nested 5 inside 4
+still 4
+  ~Guard 5
+returned 50
+sum -250
+live 0
+[exit=0]

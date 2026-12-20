@@ -1,0 +1,5 @@
+folder: bin, file: layout_bin.exe
+through the parent: from-the-parent
+relative to bin: from-the-parent
+full path: from-the-parent
+[exit=0]

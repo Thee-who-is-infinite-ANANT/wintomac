@@ -1,0 +1,62 @@
+Subject: [PATCH] vkd3d-shader/hlsl: accept run-time indices into one-element object arrays
+
+--- a/libs/vkd3d-shader/hlsl_codegen.c
++++ b/libs/vkd3d-shader/hlsl_codegen.c
+@@ -3671,7 +3671,49 @@
+                     usage, deref->var->name);
+     }
+ }
++
++/* An array of one object can only be indexed by 0 (anything else is out of bounds), so a run-time index into it is
++ * as good as a constant. FXC accepts this, and ANGLE's Direct3D 11 backend emits it for its sampler arrays. */
++static bool fold_single_object_index(struct hlsl_ctx *ctx, struct hlsl_ir_node *instr, struct hlsl_deref *deref)
++{
++    struct hlsl_type *type;
++    struct hlsl_ir_node *zero;
++    bool progress = false;
++    unsigned int i;
+ 
++    if (!deref->var)
++        return false;
++    type = deref->var->data_type;
++    for (i = 0; i < deref->path_len; ++i)
++    {
++        if (type->class == HLSL_CLASS_ARRAY && type->e.array.elements_count == 1
++                && deref->path[i].node->type != HLSL_IR_CONSTANT)
++        {
++            if (!(zero = hlsl_new_uint_constant(ctx, 0, &instr->loc)))
++                return progress;
++            list_add_before(&instr->entry, &zero->entry);
++            hlsl_src_remove(&deref->path[i]);
++            hlsl_src_from_node(&deref->path[i], zero);
++            progress = true;
++        }
++        type = hlsl_get_element_type_from_path_index(ctx, type, deref->path[i].node);
++    }
++    return progress;
++}
++
++static bool fold_single_object_indices(struct hlsl_ctx *ctx, struct hlsl_ir_node *instr, void *context)
++{
++    struct hlsl_ir_resource_load *load;
++    bool progress;
++
++    if (instr->type != HLSL_IR_RESOURCE_LOAD)
++        return false;
++    load = hlsl_ir_resource_load(instr);
++    progress = fold_single_object_index(ctx, instr, &load->resource);
++    progress |= fold_single_object_index(ctx, instr, &load->sampler);
++    return progress;
++}
++
+ static bool validate_dereferences(struct hlsl_ctx *ctx, struct hlsl_ir_node *instr,
+         void *context)
+ {
+@@ -15504,6 +15546,7 @@
+     if (hlsl_version_lt(ctx, 4, 0))
+         hlsl_transform_ir(ctx, lower_separate_samples, body, NULL);
+ 
++    hlsl_transform_ir(ctx, fold_single_object_indices, body, NULL);
+     hlsl_transform_ir(ctx, validate_dereferences, body, NULL);
+ 
+     do

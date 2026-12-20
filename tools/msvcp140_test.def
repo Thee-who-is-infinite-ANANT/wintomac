@@ -1,0 +1,10 @@
+; mingw import library for tests/src/wine_msvcp.c: C names for msvcp140's mangled exports (assemblers reject '?')
+LIBRARY msvcp140.dll
+EXPORTS
+cp_cout DATA == ?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A
+cp_put == ?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z
+cp_write == ?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z
+cp_flush == ?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ
+cp_int == ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z
+cp_double == ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z
+cp_u64 == ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z

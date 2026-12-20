@@ -1,0 +1,4 @@
+; mingw import library for tests/src/msvc_fh4.s
+LIBRARY vcruntime140_1.dll
+EXPORTS
+__CxxFrameHandler4
