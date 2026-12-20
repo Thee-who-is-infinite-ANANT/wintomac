@@ -16,6 +16,11 @@ left is making more real programs run. You don't need to know compilers to help.
   `report.json` (`unsupported_mnemonics`). Each needs a lifting rule and a test in `tests/src/` (`avx_*`, `jit_*`).
 * **Docs.** If a step in the README didn't work for you, fix it.
 
+## Using Claude or another coding agent
+
+Open the repository with your agent and describe the program that fails. [CLAUDE.md](CLAUDE.md) tells it how to debug
+it here, and to ask you before it sends anything back as a pull request.
+
 ## Building and testing
 
 See the Quick start in the README. Before sending a pull request:

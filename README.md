@@ -1,13 +1,52 @@
 # wintomac
 
-**Windows games and programs as native Apple Silicon apps.**
-No emulator, no Rosetta at run time, no Wine bottle. Code is recompiled ahead of time to arm64 through C and clang,
-and a built-in JIT covers what static analysis can't see.
+**Turn 64-bit Windows games and programs into native Apple Silicon Mac programs.**
+The `.exe` is recompiled ahead of time to arm64. No Rosetta, no virtual machine, no Wine bottle.
 
+![Three Windows graphics programs, Direct3D 11, Direct3D 9 and Vulkan, running as Mac programs](docs/media/graphics_demos.gif)
+
+*Unmodified Windows test programs from `tests/demo`, converted and running on an Apple Silicon Mac.*
+
+> **Early project.** A few open-source games are playable. Most Windows games will not work yet, commercial AAA
+> titles have not been tried, and anything with DRM or anti-cheat never will. If you want to play today, CrossOver
+> runs far more. If you want to help build an ahead-of-time alternative, read on.
+
+| A console-style game library | Direct3D 12: a lit model in Wicked Engine | Direct3D 12: its hologram effect |
+|---|---|---|
+| ![The Wintomac app](docs/media/app_home.png) | ![Teapot drawn by the converted Windows build of Wicked Engine](docs/media/wicked_teapot.png) | ![Hologram bunny](docs/media/wicked_hologram.png) |
+
+*[Wicked Engine](https://github.com/turanszkij/WickedEngine) also has its own Mac build. We convert the **Windows**
+one, because it is a demanding Direct3D 12 test.*
+
+## Try it
+
+You need an Apple Silicon Mac, Xcode and [Homebrew](https://brew.sh).
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install iced-x86==1.21.0
+brew install molten-vk vulkan-loader vulkan-headers sdl3 faudio mingw-w64 glslang bison ccache
+make wine                  # the project's own copy of Wine's DLLs (~700 MB)
+make vkd3d dxvk zydis      # graphics libraries and the instruction decoder
+make demo-dx11_window      # convert and run your first Windows program
+./wintomac app             # or open the library app
 ```
-Windows game.exe + DLLs ─► recomp (analysis + lifter) ─► C ─► clang ─► game.bin ─► Game.app
-                            runtime: Win32 shims, JIT, Vulkan/Metal/OpenGL/D3D, audio, input
+
+Then add your own program:
+
+```sh
+./wintomac add /path/to/game     # its folder or .exe; the files stay where they are
+./wintomac convert <game>        # slow the first time for a big game
+./wintomac play <game>
+./wintomac --help
 ```
+
+## Your game doesn't work? Let an agent fix it
+
+Open this folder in [Claude Code](https://claude.com/claude-code) (or another coding agent) and say which program fails.
+[CLAUDE.md](CLAUDE.md) tells it how to debug wintomac, and to offer to fix the problem and prepare a pull request.
+It asks before sending anything. Review the change yourself before you say yes.
+
+No agent? [Open an issue](.github/ISSUE_TEMPLATE/program-report.md) with what you tried. Failures are useful too.
 
 ## What runs today
 
@@ -30,44 +69,37 @@ Windows game.exe + DLLs ─► recomp (analysis + lifter) ─► C ─► clang 
 
 The test suite (93 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
 
-## Game library: the `wintomac` command and the app
+## The app
 
-After the setup under Quick start, games can be handled without any build commands, from the terminal or from a
-SwiftUI app. Both use the same library (`~/.wintomac/library`), so what you do in one shows in the other.
+![Moving through the games and into the All Games grid](docs/media/app_tour.gif)
 
-```sh
-./wintomac add /path/to/game            # its folder or .exe; the game's files stay where they are
-./wintomac                              # your games
-./wintomac convert <game>               # make the Mac program (slow once for a big game)
-./wintomac play <game>
-./wintomac --help                       # settings, covers, favorites, cleaning up, removing
-./wintomac app                          # build and open the app
-```
+`./wintomac app` builds a SwiftUI library: a row of games, an All Games grid, shelves, search and a details page per
+game. It works with mouse, keyboard or a game controller (controller not yet tried). The app and the `wintomac`
+command share one library, `~/.wintomac/library`.
 
-`<game>` is its name or id, or the start of one. The app's home screen is a console-style row of games, with an All
-Games grid, shelves, search, and a details page per game (settings, build log). It works with the mouse, the keyboard
-(arrows, Return, I, F, G, [ ]) or a game controller (not yet tried with one). It needs Xcode's Swift compiler, and it
-uses the converter in the folder it was built from.
-
-## Quick start
+## Building by hand
 
 ```sh
-python3 -m venv .venv && .venv/bin/pip install iced-x86==1.21.0
-brew install molten-vk vulkan-loader vulkan-headers sdl3 faudio mingw-w64 glslang bison ccache
-make wine                              # the project's own copy of Wine (third_party/wine, ~700 MB)
-make vkd3d dxvk zydis                 # build vkd3d from source, fetch DXVK-macOS, build Zydis
-make check                            # cross-compile tests → recompile → run → diff
-make recomp EXE=path/to/game.exe      # → build/game.bin ; run from the game folder: ./build/game.bin game.exe
+make check                               # all tests: cross-compile, recompile, run, compare
+make recomp EXE=path/to/game.exe         # → build/game.bin ; run from the game folder
 tools/package_app.sh <game_dir> <exe> [dlls...] --name "Game"     # → dist/Game.app (bundled, signed)
 ```
 
-Useful switches: `WINTOMAC_HEADLESS=1` (windows stay hidden), `WINTOMAC_JOBS=N` (parallel jobs), `WINTOMAC_CGFLAGS=-O1` (faster first build, slower code), `WINTOMAC_NO_PROGRESS=1` (no progress bars), `WINTOMAC_TRACE=1` (log every Win32 call),
-`WINTOMAC_JIT=0`, `WINTOMAC_D3D12_BACKEND=metal`. Code the analysis missed is logged to `wintomac_misses.txt`;
-feed it back with `--seeds-file`.
+Useful switches: `WINTOMAC_HEADLESS=1` (windows stay hidden), `WINTOMAC_JOBS=N` (parallel jobs),
+`WINTOMAC_CGFLAGS=-O1` (faster first build, slower code), `WINTOMAC_NO_PROGRESS=1`, `WINTOMAC_TRACE=1` (log every
+Win32 call), `WINTOMAC_JIT=0`, `WINTOMAC_D3D12_BACKEND=metal`. Code the analysis missed is logged to
+`wintomac_misses.txt`; feed it back with `--seeds-file`.
 
-A call with no shim stops the program, except in optional libraries (networking, certificates, theming,
-crash reporting), where it fails the way Windows would. The build lists such calls. `WINTOMAC_MISSING=soft|abort`
-changes this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` turns that off.
+A call with no shim stops the program, except in optional libraries (networking, certificates, theming, crash
+reporting), where it fails the way Windows would. The build lists such calls. `WINTOMAC_MISSING=soft|abort` changes
+this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` turns that off.
+
+## Pipeline
+
+```
+Windows game.exe + DLLs ─► recomp (analysis + lifter) ─► C ─► clang ─► game.bin ─► Game.app
+                            runtime: Win32 shims, JIT, Vulkan/Metal/OpenGL/D3D, audio, input
+```
 
 ## Known limits
 
@@ -122,11 +154,10 @@ changes this. Compiled HLSL is cached between runs; `WINTOMAC_SHADER_CACHE=0` tu
 
 Details: `docs/performance.md`, `docs/d3d12.md`, `docs/d3d12_metal.md`, `docs/steam.md`, `docs/packaging.md`, `docs/ps5.md`, `docs/wine.md`.
 
-## Status and contributing
+## Contributing
 
-wintomac is young: a few games are playable and the test suite is solid, but most programs will hit a missing
-API or instruction somewhere. Those are usually small, self-contained fixes, and good first contributions.
-See [CONTRIBUTING.md](CONTRIBUTING.md). Reports of what you tried and what happened are just as useful.
+Most failures are a missing Windows call or CPU instruction: small, self-contained fixes and good first pull
+requests. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Legal
 

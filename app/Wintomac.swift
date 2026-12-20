@@ -579,9 +579,14 @@ struct Home: View {
                     HStack(alignment: .center, spacing: 26) {
                         ForEach(library.row, id: \.self) { RowTile(id: $0, chosen: $0 == library.current).id($0) }
                     }
-                    .padding(.horizontal, 48).frame(height: 310)
+                    .frame(height: 310)
                 }
-                .onChange(of: library.current) { _, id in withAnimation { scroll.scrollTo(id, anchor: .center) } }
+                .contentMargins(.horizontal, 48, for: .scrollContent)   // margins, so the ends come to rest inside them
+                .onChange(of: library.current) { _, id in
+                    DispatchQueue.main.async {   // after the tiles have their new sizes
+                        withAnimation { scroll.scrollTo(id, anchor: id == library.row.first ? .leading : .center) }
+                    }
+                }
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.8), value: library.current)
             details.padding(.horizontal, 48).padding(.top, 14).frame(height: 150, alignment: .top)
