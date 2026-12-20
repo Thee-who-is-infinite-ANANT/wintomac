@@ -22,7 +22,7 @@ SPVC_LIBS := $(SPVC)/lib/libspirv-cross-msl.a $(SPVC)/lib/libspirv-cross-glsl.a 
 LDFLAGS  += -framework Metal -framework Foundation -framework AppKit -framework QuartzCore $(SPVC_LIBS) -lc++
 TESTS    := $(basename $(notdir $(wildcard tests/src/*.c tests/src/*.cpp)))
 
-.PHONY: wine wine-run regress-copyelim test check recomp clean vkd3d dxvk zydis spirv-cross dx12mtl-bench interp-fuzz atomic64-test steam-gen dx12-sample jit-a64-selftest link package
+.PHONY: convert-link app app-test wine wine-run regress-copyelim test check recomp clean vkd3d dxvk zydis spirv-cross dx12mtl-bench interp-fuzz atomic64-test steam-gen dx12-sample jit-a64-selftest link package
 
 # 64-bit atomic min/max for the Metal backend, run on the GPU (needs glslang)
 atomic64-test: $(SPVC_LIBS)
@@ -316,6 +316,16 @@ link: $(RT_OBJS)
 #   make package GAME=dir EXE=game.exe NAME="Game" [DLLS="a.dll b.dll"] [ARGS="..."]
 package:
 	$(PY) tools/package_app.py "$(GAME)" "$(EXE)" $(DLLS) --name "$(NAME)" $(if $(ARGS),--args "$(ARGS)")
+
+# The link step for tools/convert.py (the Wintomac app): make convert-link GEN=<dir> OUT=<binary>
+convert-link: $(RT_OBJS)
+	@./tools/link.sh $(GEN) $(OUT) "$(CC) $(CFLAGS)" "$(LDFLAGS)" $(RT_OBJS)
+
+# The SwiftUI app (build/Wintomac.app) and the converter's end-to-end test
+app:
+	./tools/build_app.sh
+app-test: build/api_cpuid.exe
+	$(PY) tools/test_convert.py
 
 clean:
 	rm -rf build

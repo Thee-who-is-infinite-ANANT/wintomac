@@ -1,0 +1,5 @@
+#!/bin/sh
+# wintomac: add, convert and play Windows games. "wintomac --help" lists the commands.
+root=$(cd "$(dirname "$0")" && pwd)
+py="$root/.venv/bin/python"; [ -x "$py" ] || py=python3
+exec "$py" -I "$root/tools/convert.py" "$@"

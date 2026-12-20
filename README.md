@@ -23,7 +23,25 @@ Windows game.exe + DLLs ─► recomp (analysis + lifter) ─► C ─► clang 
 | **Runtime-generated code** | trace JIT, x86-64 → arm64 in `MAP_JIT` memory | 14–150x faster than its interpreter; 0.7–2.4x Rosetta's time on loops |
 | **PS5 homebrew** (experimental) | PS5 ELF → [AnyPS5](https://github.com/boykopovar/AnyPS5) relinker → Windows PE → wintomac | test programs run natively; see `docs/ps5.md` |
 
-The test suite (56 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
+The test suite (93 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
+
+## Game library: the `wintomac` command and the app
+
+After the setup under Quick start, games can be handled without any build commands, from the terminal or from a
+SwiftUI app. Both use the same library (`~/.wintomac/library`), so what you do in one shows in the other.
+
+```sh
+./wintomac add /path/to/game            # its folder or .exe; the game's files stay where they are
+./wintomac                              # your games
+./wintomac convert <game>               # make the Mac program (slow once for a big game)
+./wintomac play <game>
+./wintomac --help                       # settings, covers, favorites, cleaning up, removing
+./wintomac app                          # build and open the app
+```
+
+`<game>` is its name or id, or the start of one. The app shows the games as a grid with shelves, search and sorting,
+and each has a page with Convert or Play, settings (graphics path, launch options) and the build log. It needs
+Xcode's Swift compiler, and it uses the converter in the folder it was built from.
 
 ## Quick start
 
