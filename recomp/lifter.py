@@ -274,7 +274,9 @@ class FuncLifter(VectorMixin):
                     self.lift_insn(ins)
                 except Exception as e:  # Unsupported, or a lifter bug: trap at runtime instead of failing the build
                     name = MNEMONIC_NAME.get(ins.mnemonic, str(ins.mnemonic))
-                    if not isinstance(e, Unsupported):
+                    if ins.encoding == X.EncodingKind.EVEX:   # AVX-512: CPUID does not offer it, so it is never reached
+                        name = f"{name}(AVX-512)"
+                    elif not isinstance(e, Unsupported):
                         name = f"{name}(lifter error: {type(e).__name__} {e})"
                     self.unsupported[name] = self.unsupported.get(name, 0) + 1
                     del self.out[mark:]
@@ -625,6 +627,8 @@ class FuncLifter(VectorMixin):
         cur = self.rd(ins, 0)
         src = self.rd(ins, 1)
         self.emit(self.wr(ins, 0, f"{cond} ? {src} : {cur}", w))
+
+    def i_MOVNTI(self, ins): self.i_MOV(ins)   # a plain store; the non-temporal hint means nothing here
 
     def i_SETcc(self, ins):
         self.emit(self.wr(ins, 0, f"(u8)({self.cond(ins)})", 8))
@@ -1185,6 +1189,11 @@ class FuncLifter(VectorMixin):
             self.emit("(void)FPOP(c);")
 
     def i_FCOMI(self, ins): self._fcomi(ins, False)
+
+    def i_FCMOVcc(self, ins):
+        cond = {"B": "cf", "E": "zf", "BE": "cf | zf", "U": "pf", "NB": "!cf", "NE": "!zf", "NBE": "!(cf | zf)",
+                "NU": "!pf"}[MNEMONIC_NAME[ins.mnemonic][5:]]
+        self.emit(f"if ({cond}) ST_(c, 0) = {self._sti(ins, ins.op_count - 1)};")
     def i_FUCOMI(self, ins): self._fcomi(ins, False)
     def i_FCOMIP(self, ins): self._fcomi(ins, True)
     def i_FUCOMIP(self, ins): self._fcomi(ins, True)
@@ -1282,6 +1291,8 @@ _PROGS: dict[int, dict] = {}   # id(prog) -> {"lifters", "facts", "NEED", "MOD",
 # per-instance ones: 48 bound methods per lifter cost >1 GB across Godot's 259K functions kept between phases.
 for _cc in ("JO JNO JB JAE JE JNE JBE JA JS JNS JP JNP JL JGE JLE JG").split():
     setattr(FuncLifter, "i_" + _cc, FuncLifter.i_Jcc)
+for _cc in "B E BE U NB NE NBE NU".split():
+    setattr(FuncLifter, "i_FCMOV" + _cc, FuncLifter.i_FCMOVcc)
 for _cc in ("O NO B AE E NE BE A S NS P NP L GE LE G").split():
     setattr(FuncLifter, "i_CMOV" + _cc, FuncLifter.i_CMOVcc)
     setattr(FuncLifter, "i_SET" + _cc, FuncLifter.i_SETcc)

@@ -231,6 +231,7 @@ _def("PMADDWD", 2, RAW("for (int i_ = 0; i_ < 4; i_++) {d}.sd[i_] = (i32)((u32)(
 _def("PMADDUBSW", 2, RAW("for (int i_ = 0; i_ < 8; i_++) {d}.sw[i_] = SAT_I16((i32){a}.b[2*i_] * {b}.sb[2*i_] + (i32){a}.b[2*i_+1] * {b}.sb[2*i_+1]);"))
 _def("PAVGB", 2, EW("b", 16, "(u8)(((u32){a} + {b} + 1) >> 1)"))
 _def("PAVGW", 2, EW("w", 8, "(u16)(((u32){a} + {b} + 1) >> 1)"))
+_def("MPSADBW", 2, lambda d, a, b, c, imm, L: f"{{ int s_ = {imm >> 3 * L} & 7; for (int i_ = 0; i_ < 8; i_++) {{ u32 n_ = 0; for (int k_ = 0; k_ < 4; k_++) {{ int t_ = (int){a}.b[(s_ & 4) + i_ + k_] - {b}.b[4*(s_ & 3) + k_]; n_ += t_ < 0 ? -t_ : t_; }} {d}.w[i_] = n_; }} }}")
 _def("PSADBW", 2, RAW("for (int j_ = 0; j_ < 2; j_++) {{ u32 s_ = 0; for (int i_ = 0; i_ < 8; i_++) {{ int t_ = (int){a}.b[8*j_+i_] - {b}.b[8*j_+i_]; s_ += t_ < 0 ? -t_ : t_; }} {d}.q[j_] = s_; }}"))
 _def("PSHUFB", 2, RAW("for (int i_ = 0; i_ < 16; i_++) {d}.b[i_] = ({b}.b[i_] & 0x80) ? 0 : {a}.b[{b}.b[i_] & 15];"))
 _def("PACKSSWB", 2, RAW("for (int i_ = 0; i_ < 8; i_++) {{ {d}.sb[i_] = SAT_I8({a}.sw[i_]); {d}.sb[8+i_] = SAT_I8({b}.sw[i_]); }}"))

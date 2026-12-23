@@ -92,7 +92,7 @@ Silicon (DirectX 12). Click for an [18-second clip](docs/media/ue5_lumen.mp4) of
 *The Unreal Engine 4 demo, recompiled and running on Apple Silicon (DirectX 11), flown by a script. Click for the
 [27-second clip](docs/media/airsim_flight.mp4).*
 
-The test suite (107 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
+The test suite (108 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
 
 ## The app
 
