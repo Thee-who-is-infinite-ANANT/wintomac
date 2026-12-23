@@ -78,15 +78,21 @@ No agent? [Open an issue](.github/ISSUE_TEMPLATE/program-report.md) with what yo
 | **Runtime-generated code** | trace JIT, x86-64 → arm64 in `MAP_JIT` memory | 14–150x faster than its interpreter; 0.7–2.4x Rosetta's time on loops |
 | **PS5 homebrew** (experimental) | PS5 ELF → [AnyPS5](https://github.com/boykopovar/AnyPS5) relinker → Windows PE → wintomac | test programs run natively; see `docs/ps5.md` |
 | **AirSim Blocks 1.8.1** (Unreal Engine 4, DirectX 11) | recompiled exe + DXMT | early: draws its scene, and a script flew the drone through its control server; flying by keyboard or controller and frame rate not checked. On DirectX 12 (Mullion) the start view (the drone on the ground) draws with its lighting and post-processing; flying not checked there |
+| **[UE5 Lumen Interior](https://extrone.itch.io/ue5-lumen-interior)** (Unreal Engine 5, DirectX 12) | recompiled exe + Mullion | early: draws its lit room with reflections; the frame rate swung between about 11 and 41 FPS (the demo's own counter, Apple M5); controls not tried; no HTTPS |
 
-**No AAA game has been run yet.** The one Unreal Engine program tried is the demo above.
+**No AAA game has been run yet.** The Unreal Engine programs tried are the two small demos above.
+
+[![An Unreal Engine 5 demo room with a chandelier and a reflective floor, running on a Mac](docs/media/ue5_lumen.jpg)](docs/media/ue5_lumen.mp4)
+
+*Extrone's [UE5 Lumen Interior](https://extrone.itch.io/ue5-lumen-interior) demo, recompiled and running on Apple
+Silicon (DirectX 12). Click for an [18-second clip](docs/media/ue5_lumen.mp4) of its light rotating.*
 
 [![A drone flying between towers of blocks in the AirSim Blocks demo](docs/media/airsim_flight.gif)](docs/media/airsim_flight.mp4)
 
 *The Unreal Engine 4 demo, recompiled and running on Apple Silicon (DirectX 11), flown by a script. Click for the
 [27-second clip](docs/media/airsim_flight.mp4).*
 
-The test suite (105 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
+The test suite (107 programs) diffs every result against a native arm64 build or Rosetta 2, byte for byte.
 
 ## The app
 

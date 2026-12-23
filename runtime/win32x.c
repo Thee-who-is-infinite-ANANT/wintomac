@@ -958,6 +958,7 @@ SHIM(InitSecurityInterfaceW) {
     table[0] = 1;
     RET((u64)table);
 }
+SHIM(InitSecurityInterfaceA) { sh_InitSecurityInterfaceW(c); }   // the same table: only the names' strings differ
 SHIM(ldap_init) { WX_FAIL(ldap_init, 50, 0); }       // LDAP (libcurl's optional ldap:// support) is unavailable
 SHIM(ldap_sslinit) { WX_FAIL(ldap_sslinit, 50, 0); }
 SHIM(ldap_set_option) { RET(0x59); }                  // LDAP_PARAM_ERROR... any non-success
@@ -1102,7 +1103,7 @@ const Shim shims_win32x[] = {
     E(WinHttpSetTimeouts) E(DnsQueryEx) E(DnsQuery_A) E(DnsQuery_W) E(DnsFree) E(DnsRecordListFree) E(GetAdaptersAddresses) E(GetAdaptersInfo)
     E(GetNetworkParams) E(GetBestInterfaceEx) E(GetBestInterface) E(GetIfEntry2) E(NotifyAddrChange) E(ConvertInterfaceIndexToLuid)
     E(ConvertInterfaceLuidToIndex) E(ConvertInterfaceLuidToGuid) E(ConvertInterfaceLuidToNameW) E(ConvertInterfaceNameToLuidW)
-    E(if_nametoindex) E(if_indextoname) E(GetUserProfileDirectoryW) E(InitSecurityInterfaceW) E(SspiUnsupported) E(DirectInput8Create) E(DirectInputCreateA) E(DirectInputCreateW)
+    E(if_nametoindex) E(if_indextoname) E(GetUserProfileDirectoryW) E(InitSecurityInterfaceW) E(InitSecurityInterfaceA) E(SspiUnsupported) E(DirectInput8Create) E(DirectInputCreateA) E(DirectInputCreateW)
     E(ImmGetDefaultIMEWnd) E(ImmGetVirtualKey) E(ImmSetCompositionFontA) E(SetupDiGetDeviceInterfaceDetailW) E(SetupDiOpenDevRegKey)
     E(SetupDiOpenDeviceInterfaceW) E(NtQueryInformationFile) E(NtWriteFile) E(capGetDriverDescriptionA) E(capCreateCaptureWindowA)
     E(DWriteCreateFactory) E(RoGetActivationFactory) E(RoInitialize) E(RoUninitialize) E(WindowsCreateStringReference) E(WindowsCreateString)

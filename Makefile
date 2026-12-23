@@ -400,7 +400,7 @@ check: $(foreach t,$(TESTS),build/$(t).bin)
 	  run=$$t.exe; case $$t in layout_ue) w=build/ue/Game/Binaries/Win64; mkdir -p $$w build/ue/Engine; cp build/$$t.exe $$w/; \
 	    echo from-the-engine > build/ue/Engine/data.txt; run=ue/Game/Binaries/Win64/$$t.exe;; layout_*) mkdir -p build/layout/bin; cp build/$$t.exe build/layout/bin/; \
 	    echo from-the-parent > build/layout/data.txt; run=layout/bin/$$t.exe;; esac; \
-	  (cd build && DXVK_LOG_LEVEL=none DXMT_LOG_LEVEL=none DXMT_LOG_PATH=none MULLION_LOG_LEVEL=none MULLION_LOG_PATH=none WINTOMAC_D3D12_BACKEND=$$be WINTOMAC_DXMT=$$md WINTOMAC_STEAM_API=$(CURDIR)/build/libmock_steam_api.dylib ./$$t.bin $$run > $$t.out 2>&1; echo "[exit=$$?]" >> $$t.out); \
+	  (cd build && DXVK_LOG_LEVEL=none DXMT_LOG_LEVEL=none DXMT_LOG_PATH=none MULLION_LOG_LEVEL=none MULLION_LOG_PATH=none MULLION_SHADER_CACHE=0 WINTOMAC_D3D12_BACKEND=$$be WINTOMAC_DXMT=$$md WINTOMAC_STEAM_API=$(CURDIR)/build/libmock_steam_api.dylib ./$$t.bin $$run > $$t.out 2>&1; echo "[exit=$$?]" >> $$t.out); \
 	  if [ -f tests/expected/$$t.out ]; then exp=tests/expected/$$t.out; \
 	  else $(MAKE) -s build/$$t.native && (./build/$$t.native; echo "[exit=$$?]") > build/$$t.expected 2>&1; exp=build/$$t.expected; fi; \
 	  if diff -u $$exp build/$$t.out > build/$$t.diff; then echo "PASS $$t"; pass=$$((pass+1)); else echo "FAIL $$t"; cat build/$$t.diff; fail=$$((fail+1)); fi; \

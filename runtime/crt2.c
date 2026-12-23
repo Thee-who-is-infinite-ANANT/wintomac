@@ -614,6 +614,7 @@ SHIM(getchar) { RET((u32)getchar()); }
 SHIM(getwchar) { RET((u32)getchar()); }
 SHIM(_getch) { RET((u32)getchar()); }
 SHIM(_kbhit) { RET(0); }
+SHIM(_cputs) { if (!A1) RET(SETERR(W_EINVAL)); else RET(fputs((const char *)A1, stdout) < 0 ? (u32)-1 : 0); }
 SHIM(gets_s) { char *b = (char *)A1; if (!fgets(b, (int)A2, stdin)) RET(0); size_t l = strlen(b); if (l && b[l - 1] == '\n') b[l - 1] = 0; RET(A1); }
 SHIM(tmpfile) { RET(tmpfile()); }
 SHIM(tmpfile_s) { FILE *f = tmpfile(); ST64(A1, (u64)f); RET(f ? 0 : W_EACCES); }
@@ -1295,7 +1296,7 @@ const Shim shims_crt2[] = {
     E(_wopen) E(_sopen) E(_wsopen) E(_sopen_s) E(_wsopen_s) E(_dup) E(_dup2) E(_pipe) E(_popen) E(_wpopen) E(_pclose) E(_chsize)
     E(_chsize_s) E(_eof) E(_tell) E(_telli64) E(_commit) E(_locking) E(_umask) E(_getpid) E(_open_osfhandle) E(fopen_s) E(_wfopen_s)
     E(_fsopen) E(_wfsopen) E(freopen) E(freopen_s) E(_wfreopen_s) E(setbuf) E(rewind) E(fputwc) E(_fputwc_nolock) E(fputws) E(_putws)
-    E(putwchar) E(fgetws) E(getchar) E(getwchar) E(_getch) E(_kbhit) E(gets_s) E(tmpfile) E(tmpfile_s) E(tmpnam) E(tmpnam_s) E(_tempnam)
+    E(putwchar) E(fgetws) E(getchar) E(getwchar) E(_getch) E(_kbhit) E(_cputs) E(gets_s) E(tmpfile) E(tmpfile_s) E(tmpnam) E(tmpnam_s) E(_tempnam)
     E(_mktemp_s) E(_mktemp) E(_setmaxstdio) E(_getmaxstdio) E(_get_stream_buffer_pointers) E(_fseek_nolock) E(_ftell_nolock)
     E(_fseeki64_nolock) E(_ftelli64_nolock) E(_fread_nolock) E(_fwrite_nolock) E(_fflush_nolock) E(_fclose_nolock) E(_getc_nolock)
     E(_putc_nolock) E(_ungetc_nolock) E(_fcloseall) E(_flushall) E(_rmtmp) E(perror)
